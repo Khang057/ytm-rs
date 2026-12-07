@@ -16,6 +16,7 @@ mod art;
 mod audio;
 mod awake;
 mod backdrop;
+mod seasonal;
 mod backend;
 mod bidi;
 mod cache;

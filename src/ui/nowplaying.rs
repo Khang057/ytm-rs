@@ -242,6 +242,9 @@ fn backdrop(app: &mut App, ui: &mut Ui, rect: Rect, clip: Rect, now: f64, behind
         // Now playing at the screen's full rate.
         ctx.request_repaint_after(std::time::Duration::from_millis(33));
     }
+    if app.shown_video().is_none() {
+        super::shell::snow(app, ui, &painter, rect, now, theme::light());
+    }
 }
 
 /// Settings › Appearance › Visualizer: a bar per band along the bottom, in the accent

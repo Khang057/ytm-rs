@@ -212,6 +212,12 @@ pub fn bar_fill(flat: Option<Color32>, look: &crate::preset::Preset, alpha: f32)
     }
 }
 
+/// The seasonal snow (seasonal.rs), louder songs falling faster.
+pub fn snow(app: &App, ui: &Ui, painter: &egui::Painter, rect: Rect, now: f64, light: bool) {
+    let level = if app.playing() { app.audio.status.level() } else { 0.0 };
+    crate::seasonal::paint(ui.ctx(), painter, rect, now, level, light);
+}
+
 pub fn background(app: &mut App, ui: &mut Ui, screen: Rect, now: f64) {
     use crate::preset::BgMode;
     background_clock(app, now);
@@ -233,6 +239,7 @@ pub fn background(app: &mut App, ui: &mut Ui, screen: Rect, now: f64) {
     // Windows' material shows through instead of the theme's colour, lightly tinted.
     if crate::backdrop::shows() {
         painter.rect_filled(screen, 0.0, if light { Color32::from_white_alpha(40) } else { Color32::from_black_alpha(40) });
+        snow(app, ui, &painter, screen, now, light);
         return;
     }
     painter.rect_filled(screen, 0.0, base_color(app));
@@ -283,6 +290,7 @@ pub fn background(app: &mut App, ui: &mut Ui, screen: Rect, now: f64) {
         let c = crate::preset::paint(&look.app.page_wash_color, app.accent_color());
         vgradient(&painter, Rect::from_min_size(screen.min, vec2(screen.width(), px)), theme::with_alpha(c, a), Color32::TRANSPARENT);
     }
+    snow(app, ui, &painter, screen, now, light);
 }
 
 /// A theme's soft light: an ellipse of colour fading out. Six triangles' worth of rings,
