@@ -1,11 +1,12 @@
-//! Seasonal layer: snow drifting over the background, under the pages.
+//! Seasonal layer: crystal snow drifting over the background, under the pages.
 //!
 //! Drawn by `shell::background` and Now playing's backdrop, after the art and its shade,
 //! so it sits behind everything you read. It keeps its own flakes (one set for the whole
 //! window) and runs at 30 fps while it shows.
 //!
-//! - Depth: each flake has a `z` (0.35..1). Near flakes are bigger, brighter, faster, and
-//!   move more with the pointer (parallax).
+//! - Depth: each flake has a `z` (0.3..1). Far ones are specks of powder; near ones are
+//!   six-armed crystals that turn as they fall and now and then catch the light.
+//!   Near flakes are bigger, brighter, faster, and move more with the pointer (parallax).
 //! - Pointer: flakes slide away from the cursor, and moving the mouse sideways stirs a
 //!   gust of wind that dies down.
 //! - Music: the playing song's loudness makes the snow fall faster and swirl more.
@@ -17,16 +18,21 @@ use std::sync::Mutex;
 use egui::{Color32, Painter, Pos2, Rect, Vec2, pos2, vec2};
 
 /// About one flake per this many square points of window, capped.
-const AREA_PER_FLAKE: f32 = 7_500.0;
-const MAX_FLAKES: usize = 320;
+const AREA_PER_FLAKE: f32 = 5_500.0;
+const MAX_FLAKES: usize = 360;
+/// From this depth on, a flake is drawn as a crystal.
+const CRYSTAL_Z: f32 = 0.55;
 /// How far from the cursor flakes are pushed, at z = 1.
 const PUSH_RADIUS: f32 = 110.0;
 
 #[derive(Clone, Copy)]
 struct Flake {
     pos: Pos2,
-    /// 0.35 (far) ..= 1 (near).
+    /// 0.3 (far) ..= 1 (near).
     z: f32,
+    /// Turn, and how fast it turns (radians a second).
+    rot: f32,
+    spin: f32,
     /// Sway: phase and how wide.
     phase: f32,
     sway: f32,
@@ -59,10 +65,11 @@ impl Snow {
     }
 
     fn flake(&mut self, rect: Rect, anywhere: bool) -> Flake {
-        let z = 0.35 + 0.65 * self.rand().powf(1.6);
+        let z = 0.3 + 0.7 * self.rand().powf(1.7);
         let x = rect.left() + self.rand() * rect.width();
         let y = if anywhere { rect.top() + self.rand() * rect.height() } else { rect.top() - 10.0 - self.rand() * 40.0 };
-        Flake { pos: pos2(x, y), z, phase: self.rand() * std::f32::consts::TAU, sway: 6.0 + self.rand() * 18.0, kick: Vec2::ZERO }
+        let (rot, spin) = (self.rand() * std::f32::consts::TAU, (self.rand() - 0.5) * 0.8);
+        Flake { pos: pos2(x, y), z, rot, spin, phase: self.rand() * std::f32::consts::TAU, sway: 5.0 + self.rand() * 14.0, kick: Vec2::ZERO }
     }
 
     fn fit(&mut self, rect: Rect) {
@@ -102,7 +109,7 @@ impl Snow {
         let swirl = 1.0 + e * 1.5;
         for i in 0..self.flakes.len() {
             let mut f = self.flakes[i];
-            let speed = (18.0 + 52.0 * f.z) * fall;
+            let speed = (16.0 + 50.0 * f.z) * fall;
             let sway = (now * (0.6 + 0.5 * f.z) + f.phase).sin() * f.sway * swirl;
             let mut v = vec2(sway + self.wind * f.z, speed);
             if let Some(p) = pointer {
@@ -116,6 +123,7 @@ impl Snow {
             f.kick *= (-dt * 2.5).exp();
             v += f.kick;
             f.pos += v * dt;
+            f.rot += f.spin * dt * (1.0 + e);
 
             // Off the bottom: back in at the top. Off a side: wrap around.
             if f.pos.y > rect.bottom() + 12.0 {
@@ -130,29 +138,55 @@ impl Snow {
         }
     }
 
-    fn draw(&self, painter: &Painter, light: bool) {
+    fn draw(&self, painter: &Painter, light: bool, now: f32) {
         let rect = self.rect;
         let center = rect.center();
         // Parallax: near flakes follow the pointer a little, far ones the other way.
         let look = self.pointer.map_or(Vec2::ZERO, |p| (p - center) / rect.size().max(vec2(1.0, 1.0)));
-        let glow = 0.6 + self.energy.clamp(0.0, 1.0) * 0.6;
-        for f in &self.flakes {
+        let bright = 0.75 + self.energy.clamp(0.0, 1.0) * 0.4;
+        // Ice on dark art; on a white wash it would vanish, so a cool slate there.
+        let (rgb, max_a) = if light { ([96u8, 118, 150], 210.0) } else { ([232u8, 242, 255], 255.0) };
+        let color = |a: f32| Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], (a.clamp(0.0, 1.0) * max_a) as u8);
+        // Far first, so near crystals cross in front of the powder.
+        let mut order: Vec<&Flake> = self.flakes.iter().collect();
+        order.sort_by(|a, b| a.z.total_cmp(&b.z));
+        let mut shapes = Vec::with_capacity(order.len() * 8);
+        for f in order {
             let p = f.pos + look * (f.z - 0.55) * 40.0;
-            if !rect.expand(10.0).contains(p) {
+            if !rect.expand(16.0).contains(p) {
                 continue;
             }
-            let r = 0.8 + 2.6 * f.z;
-            let a = (0.25 + 0.65 * f.z) * glow;
-            let (core, halo) = if light {
-                // Snow on a white wash would vanish: a cool slate instead.
-                (Color32::from_rgba_unmultiplied(110, 130, 160, (a * 200.0).min(255.0) as u8), Color32::from_rgba_unmultiplied(110, 130, 160, (a * 35.0) as u8))
-            } else {
-                (Color32::from_white_alpha((a * 230.0).min(255.0) as u8), Color32::from_white_alpha((a * 30.0) as u8))
-            };
-            if f.z > 0.7 {
-                painter.circle_filled(p, r * 2.4, halo);
+            let a = (0.35 + 0.55 * f.z) * bright;
+            if f.z < CRYSTAL_Z {
+                shapes.push(egui::Shape::circle_filled(p, 0.7 + 1.2 * f.z, color(a * 0.8)));
+                continue;
             }
-            painter.circle_filled(p, r, core);
+            let size = 3.0 + 9.0 * f.z;
+            crystal(&mut shapes, p, size, f.rot, egui::Stroke::new((size * 0.12).max(0.8), color(a)));
+            // Now and then a near crystal catches the light.
+            if f.z > 0.8 && (now * 3.0 + f.phase * 5.0).sin() > 0.97 {
+                for (k, r) in [(0.10, 1.9), (0.16, 1.3), (0.28, 0.8)] {
+                    shapes.push(egui::Shape::circle_filled(p, size * r, color(k)));
+                }
+            }
+        }
+        painter.extend(shapes);
+    }
+}
+
+/// A six-armed snow crystal: each arm a spine with two pairs of barbs.
+fn crystal(out: &mut Vec<egui::Shape>, c: Pos2, s: f32, rot: f32, stroke: egui::Stroke) {
+    let at = |ang: f32, along: f32, side: f32| {
+        let (sin, cos) = ang.sin_cos();
+        // Up the arm is `along`, across it is `side`.
+        c + vec2(sin * along + cos * side, -cos * along + sin * side)
+    };
+    for i in 0..6 {
+        let ang = rot + i as f32 * std::f32::consts::FRAC_PI_3;
+        out.push(egui::Shape::line_segment([c, at(ang, s, 0.0)], stroke));
+        for (base, tip, w) in [(0.55, 0.8, 0.28), (0.3, 0.42, 0.16)] {
+            out.push(egui::Shape::line_segment([at(ang, s * base, 0.0), at(ang, s * tip, s * w)], stroke));
+            out.push(egui::Shape::line_segment([at(ang, s * base, 0.0), at(ang, s * tip, -s * w)], stroke));
         }
     }
 }
@@ -210,7 +244,7 @@ pub fn paint(ctx: &egui::Context, painter: &Painter, rect: Rect, now: f64, level
         ctx.request_repaint_after(std::time::Duration::from_millis(33));
     }
     snow.last = now;
-    snow.draw(painter, light);
+    snow.draw(painter, light, now as f32);
 }
 
 #[cfg(test)]
@@ -222,7 +256,7 @@ mod tests {
         let rect = Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0));
         let mut s = Snow { flakes: Vec::new(), rect: Rect::NOTHING, last: 0.0, seed: 7, wind: 0.0, pointer: None, energy: 0.0 };
         s.fit(rect);
-        assert_eq!(s.flakes.len(), 64);
+        assert_eq!(s.flakes.len(), 87);
         for k in 0..2000 {
             s.step(1.0 / 30.0, k as f32 / 30.0, Some(pos2(400.0, 300.0 + (k % 50) as f32 * 4.0)), 0.8);
         }
