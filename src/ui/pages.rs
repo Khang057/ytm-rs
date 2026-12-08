@@ -3155,6 +3155,68 @@ fn settings_lyrics(app: &mut App, ui: &mut Ui) {
 
 /// A setting that's a multiple of the theme's own value: + and − by `step` within
 /// `min..=max`, shown as a percentage (100%: the theme's).
+/// Settings › Appearance › Background frame: which part of your background picture or
+/// video shows. A preview of the whole picture with the window's view on it, bright and
+/// outlined: drag it (or click where it should be) to move it, scroll or − / + to zoom.
+fn background_frame(ui: &mut Ui) {
+    use crate::custom_bg::{Frame, MAX_ZOOM, frame, set_frame, texture, view};
+    let mut f = frame();
+    setting_row(ui, tr!("settings-background-frame"), Some(tr!("settings-background-frame-desc")), |ui| {
+        let size = vec2(28.0, 26.0);
+        if ui.add_enabled(f != Frame::default(), egui::Button::new(tr!("settings-background-blur-default"))).clicked() {
+            set_frame(Frame::default(), true);
+        }
+        ui.add_space(8.0);
+        if ui.add_enabled(f.zoom < MAX_ZOOM - 0.01, egui::Button::new("+").min_size(size)).on_hover_text(tr!("settings-background-frame-zoom-in")).clicked() {
+            set_frame(Frame { zoom: f.zoom + 0.25, ..f }, true);
+        }
+        ui.label(egui::RichText::new(format!("{:.0}%", f.zoom * 100.0)).font(theme::semibold(13.0)));
+        if ui.add_enabled(f.zoom > 1.01, egui::Button::new("−").min_size(size)).on_hover_text(tr!("settings-background-frame-zoom-out")).clicked() {
+            set_frame(Frame { zoom: f.zoom - 0.25, ..f }, true);
+        }
+    });
+    let Some((tex, img)) = texture() else { return };
+    // The whole picture, as big as fits in 200 points of height.
+    let w = ui.available_width();
+    let scale = (200.0 / img.y).min((w - 40.0) / img.x);
+    let shown = img * scale;
+    let (area, _) = ui.allocate_exact_size(vec2(w, shown.y + 16.0), Sense::hover());
+    let pic = Rect::from_center_size(area.center(), shown);
+    let resp = ui.interact(pic, ui.scope_id().with("background-frame"), Sense::click_and_drag());
+    let screen = ui.ctx().content_rect().size();
+    f = frame();
+    let uv = view(img, screen, f);
+    let full = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    let to_pic = |p: egui::Pos2| pic.min + vec2(p.x * pic.width(), p.y * pic.height());
+    let painter = ui.painter_at(area);
+    painter.image(tex, pic, full, Color32::from_gray(90));
+    let win = Rect::from_min_max(to_pic(uv.min), to_pic(uv.max));
+    painter.image(tex, win, uv, Color32::WHITE);
+    painter.rect_stroke(win, 2.0, egui::Stroke::new(2.0, Color32::WHITE), egui::StrokeKind::Outside);
+    if resp.hovered() || resp.dragged() {
+        ui.ctx().set_cursor_icon(if resp.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
+    }
+    // The centre where the view is (clamped), so a drag starts from what's seen.
+    let at = Frame { cx: uv.center().x, cy: uv.center().y, ..f };
+    if resp.dragged() {
+        let d = resp.drag_delta();
+        set_frame(Frame { cx: at.cx + d.x / pic.width(), cy: at.cy + d.y / pic.height(), ..at }, false);
+    } else if resp.clicked()
+        && let Some(p) = resp.interact_pointer_pos()
+    {
+        set_frame(Frame { cx: (p.x - pic.left()) / pic.width(), cy: (p.y - pic.top()) / pic.height(), ..at }, true);
+    }
+    if resp.drag_stopped() {
+        set_frame(frame(), true);
+    }
+    if resp.hovered() {
+        let scroll = ui.input(|i| i.smooth_scroll_delta.y);
+        if scroll != 0.0 {
+            set_frame(Frame { zoom: f.zoom * (scroll * 0.004).exp(), ..at }, true);
+        }
+    }
+}
+
 fn percent_stepper(ui: &mut Ui, v: &mut f32, (min, max, step): (f32, f32, f32), more: &str, less: &str) {
     // In hundredths, so steps land on exact values and 100% is exactly the theme's.
     let snap = |x: f32| (x * 100.0).round() / 100.0;
@@ -3349,6 +3411,8 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
                     crate::custom_bg::set_blur(ui.ctx(), v);
                 }
             });
+            divider(ui);
+            background_frame(ui);
         }
         divider(ui);
         setting_row(ui, tr!("settings-snow"), Some(tr!("settings-snow-desc")), |ui| {

@@ -12,7 +12,8 @@
 //! - Music: the playing song's loudness makes the snow fall faster and swirl more.
 //! - Drifts: near flakes that land on the player bar's top edge stay there, and over
 //!   minutes build a drift along it, slumping where it gets steep. Brush the pointer
-//!   along it and the snow there is thrown up, to fall and settle again.
+//!   along it and the snow there is thrown up, to fall and settle again. Minimizing the
+//!   window clears it.
 //!
 //! On from December 1 to January 15, unless turned off in Settings › Appearance › Snow,
 //! where its color can be picked too (kept in `<data dir>/snow`). `YTM_SEASON=snow`
@@ -446,6 +447,14 @@ pub fn paint(ctx: &egui::Context, painter: &Painter, rect: Rect, now: f64, level
     });
     snow.fit(rect);
     snow.ledge = ledge;
+    // Minimized (or hidden to the tray): nothing is drawn meanwhile, so a long gap since
+    // the last frame means the window was put away. It comes back with the drift gone,
+    // to build up again.
+    let away = ctx.input(|i| i.viewport().minimized == Some(true)) || now - snow.last > 3.0;
+    if away {
+        snow.pile = [0.0; PILE_BINS];
+        snow.flakes.retain(|f| !f.loose);
+    }
     let still = crate::theme::anim_off();
     if !still {
         // Long gaps (window hidden, both screens drawing in one frame) don't jump the snow.
