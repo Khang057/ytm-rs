@@ -213,9 +213,17 @@ pub fn bar_fill(flat: Option<Color32>, look: &crate::preset::Preset, alpha: f32)
 }
 
 /// The seasonal snow (seasonal.rs), louder songs falling faster.
-pub fn snow(app: &App, ui: &Ui, painter: &egui::Painter, rect: Rect, now: f64, light: bool) {
+/// `drift` lets snow drift against the player bar's top edge (the main window, not Now
+/// playing, which has the bar at its foot but its own art under it).
+pub fn snow(app: &App, ui: &Ui, painter: &egui::Painter, rect: Rect, now: f64, light: bool, drift: bool) {
     let level = if app.playing() { app.audio.status.level() } else { 0.0 };
-    crate::seasonal::paint(ui.ctx(), painter, rect, now, level, light);
+    let ledge = (drift && !app.fullscreen).then(|| {
+        let c = &app.look().chrome;
+        // A floating bar sits in from the window's sides; a docked one spans it.
+        let inset = if c.player_bar == crate::preset::PlayerBar::Floating { c.bar_margin[0] } else { 0.0 };
+        (rect.left() + inset, rect.right() - inset, rect.bottom() - app.bar_height())
+    });
+    crate::seasonal::paint(ui.ctx(), painter, rect, now, level, light, ledge);
 }
 
 pub fn background(app: &mut App, ui: &mut Ui, screen: Rect, now: f64) {
@@ -239,7 +247,7 @@ pub fn background(app: &mut App, ui: &mut Ui, screen: Rect, now: f64) {
     // Windows' material shows through instead of the theme's colour, lightly tinted.
     if crate::backdrop::shows() {
         painter.rect_filled(screen, 0.0, if light { Color32::from_white_alpha(40) } else { Color32::from_black_alpha(40) });
-        snow(app, ui, &painter, screen, now, light);
+        snow(app, ui, &painter, screen, now, light, true);
         return;
     }
     painter.rect_filled(screen, 0.0, base_color(app));
@@ -299,7 +307,7 @@ pub fn background(app: &mut App, ui: &mut Ui, screen: Rect, now: f64) {
         let c = crate::preset::paint(&look.app.page_wash_color, app.accent_color());
         vgradient(&painter, Rect::from_min_size(screen.min, vec2(screen.width(), px)), theme::with_alpha(c, a), Color32::TRANSPARENT);
     }
-    snow(app, ui, &painter, screen, now, light);
+    snow(app, ui, &painter, screen, now, light, true);
 }
 
 /// A theme's soft light: an ellipse of colour fading out. Six triangles' worth of rings,

@@ -10,6 +10,9 @@
 //! - Pointer: flakes slide away from the cursor, and moving the mouse sideways stirs a
 //!   gust of wind that dies down.
 //! - Music: the playing song's loudness makes the snow fall faster and swirl more.
+//! - Drifts: near flakes that land on the player bar's top edge stay there, and over
+//!   minutes build a drift along it, slumping where it gets steep. Brush the pointer
+//!   along it and the snow there is thrown up, to fall and settle again.
 //!
 //! On from December 1 to January 15, unless turned off in Settings › Appearance › Snow,
 //! where its color can be picked too (kept in `<data dir>/snow`). `YTM_SEASON=snow`
@@ -26,6 +29,14 @@ const MAX_FLAKES: usize = 360;
 const CRYSTAL_Z: f32 = 0.55;
 /// How far from the cursor flakes are pushed, at z = 1.
 const PUSH_RADIUS: f32 = 110.0;
+/// The drift, in columns across the bar.
+const PILE_BINS: usize = 192;
+/// How deep the drift gets, in points.
+const PILE_MAX: f32 = 16.0;
+/// How far from the pointer the drift is brushed off.
+const BRUSH_RADIUS: f32 = 30.0;
+/// At most this many thrown flakes in the air at once.
+const MAX_LOOSE: usize = 140;
 
 #[derive(Clone, Copy)]
 struct Flake {
@@ -40,6 +51,8 @@ struct Flake {
     sway: f32,
     /// Pushed by the cursor; decays.
     kick: Vec2,
+    /// Thrown off the drift: gone once it lands, rather than falling again from the top.
+    loose: bool,
 }
 
 struct Snow {
@@ -51,6 +64,11 @@ struct Snow {
     pointer: Option<Pos2>,
     /// Smoothed loudness, so the snow eases into and out of the chorus.
     energy: f32,
+    /// The drift's depth in each column, and where it lies: the bar's top edge, from
+    /// left to right, at y. None while there's no bar (Now playing, full screen): the
+    /// drift waits, unseen, for it to come back.
+    pile: [f32; PILE_BINS],
+    ledge: Option<(f32, f32, f32)>,
 }
 
 static SNOW: Mutex<Option<Snow>> = Mutex::new(None);
@@ -135,7 +153,7 @@ impl Snow {
         let x = rect.left() + self.rand() * rect.width();
         let y = if anywhere { rect.top() + self.rand() * rect.height() } else { rect.top() - 10.0 - self.rand() * 40.0 };
         let (rot, spin) = (self.rand() * std::f32::consts::TAU, (self.rand() - 0.5) * 0.8);
-        Flake { pos: pos2(x, y), z, rot, spin, phase: self.rand() * std::f32::consts::TAU, sway: 5.0 + self.rand() * 14.0, kick: Vec2::ZERO }
+        Flake { pos: pos2(x, y), z, rot, spin, phase: self.rand() * std::f32::consts::TAU, sway: 5.0 + self.rand() * 14.0, kick: Vec2::ZERO, loose: false }
     }
 
     fn fit(&mut self, rect: Rect) {
@@ -188,11 +206,28 @@ impl Snow {
             }
             f.kick *= (-dt * 2.5).exp();
             v += f.kick;
+            let was_y = f.pos.y;
             f.pos += v * dt;
             f.rot += f.spin * dt * (1.0 + e);
 
-            // Off the bottom: back in at the top. Off a side: wrap around.
-            if f.pos.y > rect.bottom() + 12.0 {
+            // On the drift: near flakes stay; far ones fall on, behind the bar.
+            if let Some((l, r, y)) = self.ledge
+                && f.pos.x >= l
+                && f.pos.x < r
+                && (f.z > 0.5 || f.loose)
+                && f.pos.y >= y - self.pile[bin(l, r, f.pos.x)]
+                // Crossing it, not already below (as flakes scattered at the start are).
+                && was_y < y - self.pile[bin(l, r, f.pos.x)] + 2.0
+            {
+                settle(&mut self.pile, bin(l, r, f.pos.x), 0.9 * f.z);
+                if f.loose {
+                    f.pos.y = f32::INFINITY;
+                } else {
+                    f = self.flake(rect, false);
+                }
+            }
+            // Off the bottom: back in at the top (thrown ones are done). Off a side: wrap.
+            if f.pos.y > rect.bottom() + 12.0 && !f.loose {
                 f = self.flake(rect, false);
             }
             if f.pos.x < rect.left() - 20.0 {
@@ -201,6 +236,38 @@ impl Snow {
                 f.pos.x -= rect.width() + 40.0;
             }
             self.flakes[i] = f;
+        }
+        self.flakes.retain(|f| !(f.loose && f.pos.y > rect.bottom() + 12.0));
+        if let Some((l, r, y)) = self.ledge {
+            self.brush(pointer, l, r, y, dt);
+        }
+        slump(&mut self.pile, dt);
+    }
+
+    /// Throw the drift up where the pointer brushes it.
+    fn brush(&mut self, pointer: Option<Pos2>, l: f32, r: f32, y: f32, dt: f32) {
+        let Some(p) = pointer else { return };
+        if p.x < l - BRUSH_RADIUS || p.x > r + BRUSH_RADIUS || p.y < y - PILE_MAX - 14.0 || p.y > y + 6.0 {
+            return;
+        }
+        let w = (r - l) / PILE_BINS as f32;
+        for i in 0..PILE_BINS {
+            let x = l + (i as f32 + 0.5) * w;
+            let near = 1.0 - (x - p.x).abs() / BRUSH_RADIUS;
+            if near <= 0.0 || self.pile[i] < 0.05 {
+                continue;
+            }
+            let off = (self.pile[i] * (1.0 - (-dt * 10.0 * near).exp())).max(0.05).min(self.pile[i]);
+            self.pile[i] -= off;
+            // About a flake for every point of depth thrown.
+            if self.flakes.iter().filter(|f| f.loose).count() < MAX_LOOSE && self.rand() < off * 1.2 {
+                let mut f = self.flake(self.rect, true);
+                f.pos = pos2(x, y - self.pile[i] - 2.0);
+                f.z = 0.6 + 0.4 * self.rand();
+                f.kick = vec2((x - p.x).signum() * (40.0 + 90.0 * self.rand()), -(160.0 + 160.0 * self.rand()));
+                f.loose = true;
+                self.flakes.push(f);
+            }
         }
     }
 
@@ -240,6 +307,76 @@ impl Snow {
             }
         }
         painter.extend(shapes);
+        if let Some((l, r, y)) = self.ledge {
+            self.draw_pile(painter, light, l, r, y);
+        }
+    }
+
+    /// The drift along the bar: a soft white body, bluer at its foot, with a bright crest.
+    fn draw_pile(&self, painter: &Painter, light: bool, l: f32, r: f32, y: f32) {
+        if self.pile.iter().all(|h| *h < 0.3) {
+            return;
+        }
+        let picked = color();
+        let mix = |a: Color32, b: Color32, t: f32| Color32::from_rgb((a.r() as f32 + (b.r() as f32 - a.r() as f32) * t) as u8, (a.g() as f32 + (b.g() as f32 - a.g() as f32) * t) as u8, (a.b() as f32 + (b.b() as f32 - a.b() as f32) * t) as u8);
+        let white = Color32::from_rgb(250, 252, 255);
+        let (top, foot) = match picked {
+            Some(c) => (mix(c, white, 0.55), mix(c, white, 0.2)),
+            None if light => (white, Color32::from_rgb(222, 230, 242)),
+            None => (Color32::from_rgb(244, 248, 255), Color32::from_rgb(196, 210, 232)),
+        };
+        let w = (r - l) / PILE_BINS as f32;
+        // Depth at each column's edges, smoothed, so the crest is a curve, not steps.
+        let edge = |i: usize| {
+            let a = self.pile[i.saturating_sub(1).min(PILE_BINS - 1)];
+            let b = self.pile[i.min(PILE_BINS - 1)];
+            (a + b) / 2.0
+        };
+        let mut mesh = egui::Mesh::default();
+        let mut crest = Vec::with_capacity(PILE_BINS + 1);
+        for i in 0..=PILE_BINS {
+            let x = l + i as f32 * w;
+            let h = edge(i);
+            let at = mesh.vertices.len() as u32;
+            mesh.colored_vertex(pos2(x, y - h), top);
+            mesh.colored_vertex(pos2(x, y + 1.0), foot);
+            if i > 0 {
+                mesh.add_triangle(at - 2, at - 1, at);
+                mesh.add_triangle(at - 1, at + 1, at);
+            }
+            crest.push(pos2(x, y - h));
+        }
+        painter.add(egui::Shape::mesh(mesh));
+        // On light pages a white drift needs an edge to be seen at all.
+        let line = if light { Color32::from_rgba_unmultiplied(110, 130, 160, 110) } else { Color32::from_white_alpha(200) };
+        painter.add(egui::Shape::line(crest, egui::Stroke::new(1.0, line)));
+    }
+}
+
+/// The drift's column under `x`, on a bar from `l` to `r`.
+fn bin(l: f32, r: f32, x: f32) -> usize {
+    (((x - l) / (r - l)) * PILE_BINS as f32).clamp(0.0, PILE_BINS as f32 - 1.0) as usize
+}
+
+/// A flake lands in column `i`: most of it there, the rest on either side.
+fn settle(pile: &mut [f32; PILE_BINS], i: usize, amount: f32) {
+    for (d, share) in [(-2i32, 0.12), (-1, 0.24), (0, 0.4), (1, 0.24), (2, 0.12)] {
+        if let Some(h) = usize::try_from(i as i32 + d).ok().and_then(|j| pile.get_mut(j)) {
+            *h = (*h + amount * share).min(PILE_MAX);
+        }
+    }
+}
+
+/// Where the drift is steeper than snow stands, some slides to the lower side.
+fn slump(pile: &mut [f32; PILE_BINS], dt: f32) {
+    let k = (dt * 3.0).min(0.5);
+    for i in 0..PILE_BINS - 1 {
+        let d = pile[i] - pile[i + 1];
+        if d.abs() > 1.2 {
+            let m = (d.abs() - 1.2) * 0.5 * k * d.signum();
+            pile[i] -= m;
+            pile[i + 1] += m;
+        }
     }
 }
 
@@ -290,7 +427,8 @@ fn today() -> (u32, u32) {
 }
 
 /// Draw the snow over `rect`. `level` is the song's loudness (0 when paused).
-pub fn paint(ctx: &egui::Context, painter: &Painter, rect: Rect, now: f64, level: f32, light: bool) {
+/// `ledge` is the bar's top edge to drift against (left, right, y), when there is one.
+pub fn paint(ctx: &egui::Context, painter: &Painter, rect: Rect, now: f64, level: f32, light: bool, ledge: Option<(f32, f32, f32)>) {
     if !on() || rect.width() < 2.0 || rect.height() < 2.0 {
         return;
     }
@@ -303,8 +441,11 @@ pub fn paint(ctx: &egui::Context, painter: &Painter, rect: Rect, now: f64, level
         wind: 0.0,
         pointer: None,
         energy: 0.0,
+        pile: [0.0; PILE_BINS],
+        ledge: None,
     });
     snow.fit(rect);
+    snow.ledge = ledge;
     let still = crate::theme::anim_off();
     if !still {
         // Long gaps (window hidden, both screens drawing in one frame) don't jump the snow.
@@ -326,7 +467,7 @@ mod tests {
     #[test]
     fn flakes_stay_in_the_window() {
         let rect = Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0));
-        let mut s = Snow { flakes: Vec::new(), rect: Rect::NOTHING, last: 0.0, seed: 7, wind: 0.0, pointer: None, energy: 0.0 };
+        let mut s = Snow { flakes: Vec::new(), rect: Rect::NOTHING, last: 0.0, seed: 7, wind: 0.0, pointer: None, energy: 0.0, pile: [0.0; PILE_BINS], ledge: None };
         s.fit(rect);
         assert_eq!(s.flakes.len(), 87);
         for k in 0..2000 {
@@ -336,8 +477,28 @@ mod tests {
     }
 
     #[test]
+    fn snow_drifts_on_the_bar_and_brushes_off() {
+        let rect = Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0));
+        let mut s = Snow { flakes: Vec::new(), rect: Rect::NOTHING, last: 0.0, seed: 5, wind: 0.0, pointer: None, energy: 0.0, pile: [0.0; PILE_BINS], ledge: None };
+        s.fit(rect);
+        s.ledge = Some((0.0, 800.0, 520.0));
+        for k in 0..30 * 300 {
+            s.step(1.0 / 30.0, k as f32 / 30.0, None, 0.0);
+        }
+        let depth = s.pile.iter().sum::<f32>() / PILE_BINS as f32;
+        assert!(depth > 0.5 && s.pile.iter().all(|h| *h <= PILE_MAX), "{depth}");
+        // Brushing the middle clears it there and throws flakes up.
+        let mid = bin(0.0, 800.0, 400.0);
+        for k in 0..30 {
+            s.step(1.0 / 30.0, k as f32 / 30.0, Some(pos2(400.0, 515.0)), 0.0);
+        }
+        assert!(s.pile[mid] < 0.3, "{}", s.pile[mid]);
+        assert!(s.flakes.iter().any(|f| f.loose));
+    }
+
+    #[test]
     fn resizing_keeps_the_snow() {
-        let mut s = Snow { flakes: Vec::new(), rect: Rect::NOTHING, last: 0.0, seed: 3, wind: 0.0, pointer: None, energy: 0.0 };
+        let mut s = Snow { flakes: Vec::new(), rect: Rect::NOTHING, last: 0.0, seed: 3, wind: 0.0, pointer: None, energy: 0.0, pile: [0.0; PILE_BINS], ledge: None };
         s.fit(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 800.0)));
         let x = s.flakes[0].pos.x;
         s.fit(Rect::from_min_size(Pos2::ZERO, vec2(500.0, 800.0)));
