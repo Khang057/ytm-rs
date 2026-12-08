@@ -18,9 +18,11 @@ name: Release
 # the commits since the last release or nightly as its notes. The app's nightly channel
 # reads those; the latest release is never one of them. Only the newest few are kept.
 on:
+  # No nightly schedule in this fork. Every push to main builds (downloads under the
+  # run's Artifacts), and Actions › Release › Run workflow builds by hand.
   push:
     tags: ["v*"]
-  # No nightly schedule in this fork: builds run by hand (Actions › Release › Run workflow).
+    branches: [main]
   workflow_dispatch:
     inputs:
       nightly:
