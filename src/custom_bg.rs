@@ -3,7 +3,7 @@
 //!
 //! The picked file is copied to `<data dir>/background` (the format is read from the
 //! bytes), so it stays when the original is moved or deleted. It's decoded on a thread
-//! of its own, shrunk to at most `MAX_SIDE` and blurred a little, so text over it reads
+//! of its own, shrunk to at most `MAX_SIDE` and blurred as the Background blur setting says
 //! and a huge photo costs no more than a screen's worth of texture. Drawn to cover the
 //! window, cropped at the centre, by `shell::background`; the seasonal snow falls over it.
 //!
@@ -14,13 +14,17 @@
 
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use egui::{Color32, ColorImage, Painter, Rect, TextureHandle, TextureOptions, pos2, vec2};
 
 /// Longest side kept, in pixels: past a 1440p screen, more is only memory.
 const MAX_SIDE: u32 = 2560;
-/// How soft the picture is drawn (Gaussian sigma, in pixels of the shrunk picture).
-const BLUR: f32 = 2.5;
+/// How soft a picture is drawn, 0 (sharp) ..= `MAX_BLUR`, in the Blur setting's steps:
+/// each is a pixel of Gaussian sigma on the shrunk picture. Kept in `<data dir>/background-blur`.
+pub const MAX_BLUR: u32 = 10;
+pub const DEFAULT_BLUR: u32 = 1;
+static BLUR_LEVEL: AtomicU32 = AtomicU32::new(u32::MAX);
 /// Widest a video's frames are made (they're shrunk by whole steps, so up to this).
 const VIDEO_SIDE: u32 = 960;
 /// Bigger files than this aren't read: a background loop is seconds, not a film.
@@ -51,10 +55,44 @@ fn file() -> PathBuf {
     crate::data_dir().join("background")
 }
 
+fn blur_file() -> PathBuf {
+    crate::data_dir().join("background-blur")
+}
+
+/// The Blur setting, 0 ..= `MAX_BLUR`.
+pub fn blur() -> u32 {
+    let v = BLUR_LEVEL.load(Ordering::Relaxed);
+    if v != u32::MAX {
+        return v;
+    }
+    let v = std::fs::read_to_string(blur_file()).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(DEFAULT_BLUR).min(MAX_BLUR);
+    BLUR_LEVEL.store(v, Ordering::Relaxed);
+    v
+}
+
+/// Change the Blur setting, and draw the picture again with it (the old one stays up
+/// until the new one is ready).
+pub fn set_blur(ctx: &egui::Context, level: u32) {
+    let level = level.min(MAX_BLUR);
+    BLUR_LEVEL.store(level, Ordering::Relaxed);
+    if let Err(e) = std::fs::write(blur_file(), level.to_string()) {
+        log::warn!("background image: couldn't save the blur: {e}");
+    }
+    if let Ok(bytes) = std::fs::read(file())
+        && !is_video(&bytes)
+    {
+        decode_in_background(ctx, bytes, false);
+    }
+}
+
 fn decode(bytes: &[u8]) -> anyhow::Result<ColorImage> {
     let img = image::load_from_memory(bytes)?;
     let img = if img.width().max(img.height()) > MAX_SIDE { img.resize(MAX_SIDE, MAX_SIDE, image::imageops::FilterType::Triangle) } else { img };
-    let rgba = image::imageops::fast_blur(&img.to_rgba8(), BLUR);
+    let rgba = img.to_rgba8();
+    let rgba = match blur() {
+        0 => rgba,
+        n => image::imageops::fast_blur(&rgba, n as f32),
+    };
     let size = [rgba.width() as usize, rgba.height() as usize];
     Ok(ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()))
 }
@@ -64,6 +102,11 @@ fn load(ctx: &egui::Context, bytes: Vec<u8>, save: bool) {
     if let Ok(mut s) = STATE.lock() {
         *s = State::Loading;
     }
+    decode_in_background(ctx, bytes, save);
+}
+
+/// `load` without clearing what's shown first: for a new blur, the picture stays meanwhile.
+fn decode_in_background(ctx: &egui::Context, bytes: Vec<u8>, save: bool) {
     let ctx = ctx.clone();
     std::thread::spawn(move || {
         let keep = |bytes: &[u8]| {

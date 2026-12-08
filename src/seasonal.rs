@@ -11,7 +11,9 @@
 //!   gust of wind that dies down.
 //! - Music: the playing song's loudness makes the snow fall faster and swirl more.
 //!
-//! On from December 1 to January 15. `YTM_SEASON=snow` forces it on, `YTM_SEASON=off` off.
+//! On from December 1 to January 15, unless turned off in Settings › Appearance › Snow,
+//! where its color can be picked too (kept in `<data dir>/snow`). `YTM_SEASON=snow`
+//! forces it on, `YTM_SEASON=off` off.
 
 use std::sync::Mutex;
 
@@ -52,6 +54,70 @@ struct Snow {
 }
 
 static SNOW: Mutex<Option<Snow>> = Mutex::new(None);
+
+/// The Snow setting: whether it falls in its season, and a color picked for it (none:
+/// white on dark pages, slate on light ones).
+#[derive(Clone, Copy)]
+struct Conf {
+    on: bool,
+    color: Option<Color32>,
+}
+
+static CONF: Mutex<Option<Conf>> = Mutex::new(None);
+
+fn conf_file() -> std::path::PathBuf {
+    crate::data_dir().join("snow")
+}
+
+/// The file is two lines: `on` or `off`, then a color as `#rrggbb` or nothing.
+fn conf() -> Conf {
+    let Ok(mut c) = CONF.lock() else { return Conf { on: true, color: None } };
+    *c.get_or_insert_with(|| {
+        let text = std::fs::read_to_string(conf_file()).unwrap_or_default();
+        let mut lines = text.lines();
+        let on = lines.next().map(str::trim) != Some("off");
+        let color = lines.next().and_then(|l| {
+            let h = l.trim().strip_prefix('#')?;
+            let v = u32::from_str_radix(h, 16).ok().filter(|_| h.len() == 6)?;
+            Some(Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8))
+        });
+        Conf { on, color }
+    })
+}
+
+fn save(conf: Conf) {
+    if let Ok(mut c) = CONF.lock() {
+        *c = Some(conf);
+    }
+    let color = conf.color.map_or(String::new(), |c| format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b()));
+    if let Err(e) = std::fs::write(conf_file(), format!("{}\n{color}\n", if conf.on { "on" } else { "off" })) {
+        log::warn!("snow: couldn't save the setting: {e}");
+    }
+}
+
+/// Whether snow falls in its season (the Snow toggle).
+pub fn enabled() -> bool {
+    conf().on
+}
+
+pub fn set_enabled(on: bool) {
+    save(Conf { on, ..conf() });
+}
+
+/// The color picked for the snow, if any.
+pub fn color() -> Option<Color32> {
+    conf().color
+}
+
+/// Pick a color for the snow, or `None` for the one that suits the page.
+pub fn set_color(color: Option<Color32>) {
+    save(Conf { color, ..conf() });
+}
+
+/// What a flake is drawn in when no color is picked.
+pub fn auto_color(light: bool) -> Color32 {
+    if light { Color32::from_rgb(96, 118, 150) } else { Color32::from_rgb(232, 242, 255) }
+}
 
 impl Snow {
     fn rand(&mut self) -> f32 {
@@ -145,7 +211,9 @@ impl Snow {
         let look = self.pointer.map_or(Vec2::ZERO, |p| (p - center) / rect.size().max(vec2(1.0, 1.0)));
         let bright = 0.75 + self.energy.clamp(0.0, 1.0) * 0.4;
         // Ice on dark art; on a white wash it would vanish, so a cool slate there.
-        let (rgb, max_a) = if light { ([96u8, 118, 150], 210.0) } else { ([232u8, 242, 255], 255.0) };
+        let picked = color();
+        let c = picked.unwrap_or_else(|| auto_color(light));
+        let (rgb, max_a) = ([c.r(), c.g(), c.b()], if light && picked.is_none() { 210.0 } else { 255.0 });
         let color = |a: f32| Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], (a.clamp(0.0, 1.0) * max_a) as u8);
         // Far first, so near crystals cross in front of the powder.
         let mut order: Vec<&Flake> = self.flakes.iter().collect();
@@ -198,6 +266,9 @@ pub fn on() -> bool {
         Ok("off") => return false,
         Ok("snow") => return true,
         _ => {}
+    }
+    if !enabled() {
+        return false;
     }
     let (m, d) = today();
     m == 12 || (m == 1 && d <= 15)

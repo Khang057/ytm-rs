@@ -3327,6 +3327,53 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
                 crate::custom_bg::pick(ui.ctx());
             }
         });
+        if crate::custom_bg::set() {
+            divider(ui);
+            setting_row(ui, tr!("settings-background-blur"), Some(tr!("settings-background-blur-desc")), |ui| {
+                let was = crate::custom_bg::blur();
+                let mut v = was;
+                let size = vec2(28.0, 26.0);
+                if ui.add_enabled(v != crate::custom_bg::DEFAULT_BLUR, egui::Button::new(tr!("settings-background-blur-default"))).clicked() {
+                    v = crate::custom_bg::DEFAULT_BLUR;
+                }
+                ui.add_space(8.0);
+                if ui.add_enabled(v < crate::custom_bg::MAX_BLUR, egui::Button::new("+").min_size(size)).on_hover_text(tr!("settings-background-blur-more")).clicked() {
+                    v += 1;
+                }
+                let shown = if v == 0 { tr!("ui-off").to_owned() } else { v.to_string() };
+                ui.label(egui::RichText::new(shown).font(theme::semibold(13.0)));
+                if ui.add_enabled(v > 0, egui::Button::new("−").min_size(size)).on_hover_text(tr!("settings-background-blur-less")).clicked() {
+                    v -= 1;
+                }
+                if v != was {
+                    crate::custom_bg::set_blur(ui.ctx(), v);
+                }
+            });
+        }
+        divider(ui);
+        setting_row(ui, tr!("settings-snow"), Some(tr!("settings-snow-desc")), |ui| {
+            let mut on = crate::seasonal::enabled();
+            if toggle(ui, &mut on, tr!("settings-snow")).changed() {
+                crate::seasonal::set_enabled(on);
+            }
+            // Next to the toggle, like the flat background's color.
+            if on {
+                ui.add_space(8.0);
+                let picked = crate::seasonal::color();
+                let was = picked.unwrap_or_else(|| crate::seasonal::auto_color(theme::light()));
+                let mut c = was;
+                super::colorpick::button(ui, &mut c, tr!("settings-snow-color"));
+                if c != was {
+                    crate::seasonal::set_color(Some(c));
+                }
+                if picked.is_some() {
+                    ui.add_space(4.0);
+                    if ui.button(tr!("settings-background-blur-default")).clicked() {
+                        crate::seasonal::set_color(None);
+                    }
+                }
+            }
+        });
         divider(ui);
         setting_row(ui, tr!("settings-flat-background"), Some(tr!("settings-flat-background-desc")), |ui| {
             toggle(ui, &mut app.flat_bg, tr!("settings-flat-background"));
