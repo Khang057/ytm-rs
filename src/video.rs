@@ -933,6 +933,160 @@ fn run_loop(url: &str, http: &reqwest::Client, side: u32, shared: &Shared) -> an
     Ok(())
 }
 
+// ------------------------------------------------------------- background video
+
+/// A whole MP4 file's H.264 track, as `run_file_loop` plays it: the track's setup and
+/// each sample's bytes (annex B) with its time, in decoding order. Plain MP4 (`moov`
+/// with sample tables), as cameras, editors and downloads write it; fragmented MP4, as
+/// YouTube streams it, has its own path above.
+/// Each sample's bytes (annex B) and its time in seconds.
+type Samples = Vec<(Vec<u8>, f64)>;
+
+fn file_samples(file: &[u8]) -> anyhow::Result<(Track, Samples)> {
+    let moov = find(file, &["moov"]).ok_or_else(|| anyhow::anyhow!("not an MP4 file"))?;
+    // The video track: its handler is `vide` (the first track is often the sound).
+    let trak = boxes(moov)
+        .filter(|(kind, _)| *kind == b"trak")
+        .map(|(_, body)| body)
+        .find(|t| find(t, &["mdia", "hdlr"]).and_then(|h| h.get(8..12)) == Some(b"vide"))
+        .ok_or_else(|| anyhow::anyhow!("no video in the file"))?;
+    let mut wrapped = ((trak.len() + 8) as u32).to_be_bytes().to_vec();
+    wrapped.extend_from_slice(b"trak");
+    wrapped.extend_from_slice(trak);
+    let track = parse_track(&wrapped).ok_or_else(|| anyhow::anyhow!("the video isn't H.264"))?;
+    let stbl = find(trak, &["mdia", "minf", "stbl"]).ok_or_else(|| anyhow::anyhow!("no sample table"))?;
+    let bad = || anyhow::anyhow!("broken sample table");
+
+    // Sizes: one for all, or one each.
+    let stsz = find(stbl, &["stsz"]).ok_or_else(bad)?;
+    let (fixed, count) = (be32(stsz, 4).ok_or_else(bad)?, be32(stsz, 8).ok_or_else(bad)? as usize);
+    let sizes: Vec<usize> = (0..count).map(|i| if fixed != 0 { Some(fixed as usize) } else { be32(stsz, 12 + i * 4).map(|v| v as usize) }).collect::<Option<_>>().ok_or_else(bad)?;
+    // Where each chunk starts, and how many samples each run of chunks holds.
+    let chunks: Vec<u64> = if let Some(stco) = find(stbl, &["stco"]) {
+        (0..be32(stco, 4).ok_or_else(bad)? as usize).map(|i| be32(stco, 8 + i * 4).map(u64::from)).collect::<Option<_>>()
+    } else {
+        let co64 = find(stbl, &["co64"]).ok_or_else(bad)?;
+        (0..be32(co64, 4).ok_or_else(bad)? as usize).map(|i| be64(co64, 8 + i * 8)).collect::<Option<_>>()
+    }
+    .ok_or_else(bad)?;
+    let stsc = find(stbl, &["stsc"]).ok_or_else(bad)?;
+    let runs: Vec<(usize, usize)> = (0..be32(stsc, 4).ok_or_else(bad)? as usize).map(|i| Some((be32(stsc, 8 + i * 12)? as usize, be32(stsc, 12 + i * 12)? as usize))).collect::<Option<_>>().ok_or_else(bad)?;
+    let mut offsets = Vec::with_capacity(count);
+    for (c, &start) in chunks.iter().enumerate() {
+        let per = runs.iter().rev().find(|(first, _)| *first <= c + 1).map_or(0, |r| r.1);
+        let mut at = start;
+        for _ in 0..per {
+            if offsets.len() == count {
+                break;
+            }
+            offsets.push(at);
+            at += sizes[offsets.len() - 1] as u64;
+        }
+    }
+    // Times: decoding steps, plus the composition offset that puts B-frames in order.
+    let stts = find(stbl, &["stts"]).ok_or_else(bad)?;
+    let mut dts = Vec::with_capacity(count);
+    let mut t = 0i64;
+    for i in 0..be32(stts, 4).ok_or_else(bad)? as usize {
+        let (n, d) = (be32(stts, 8 + i * 8).ok_or_else(bad)?, be32(stts, 12 + i * 8).ok_or_else(bad)?);
+        for _ in 0..n {
+            dts.push(t);
+            t += d as i64;
+        }
+    }
+    let mut cts = vec![0i64; count];
+    if let Some(ctts) = find(stbl, &["ctts"]) {
+        let v1 = ctts.first() == Some(&1);
+        let mut k = 0;
+        for i in 0..be32(ctts, 4).ok_or_else(bad)? as usize {
+            let (n, o) = (be32(ctts, 8 + i * 8).ok_or_else(bad)?, be32(ctts, 12 + i * 8).ok_or_else(bad)?);
+            let o = if v1 { o as i32 as i64 } else { o as i64 };
+            for _ in 0..n {
+                if let Some(c) = cts.get_mut(k) {
+                    *c = o;
+                }
+                k += 1;
+            }
+        }
+    }
+    let scale = track.timescale.max(1) as f64;
+    let samples = (0..count.min(offsets.len()).min(dts.len()))
+        .filter_map(|i| {
+            let data = file.get(offsets[i] as usize..offsets[i] as usize + sizes[i])?;
+            Some((annex_b(data, track.nal_len), (dts[i] + cts[i] - track.start) as f64 / scale))
+        })
+        .collect::<Vec<_>>();
+    if samples.is_empty() {
+        anyhow::bail!("no frames");
+    }
+    Ok((track, samples))
+}
+
+/// Whether `file` is a video `Loop::from_file` can play: checked before it's kept.
+pub fn probe_file(file: &[u8]) -> anyhow::Result<()> {
+    file_samples(file).map(|_| ())
+}
+
+impl Loop {
+    /// A background video, looping on its own clock: `side` caps the frames' width.
+    pub fn from_file(file: Arc<Vec<u8>>, side: u32) -> Self {
+        let shared = Arc::new(Shared::default());
+        let s = shared.clone();
+        std::thread::Builder::new()
+            .name("background video".into())
+            .spawn(move || {
+                if let Err(e) = run_file_loop(&file, side.max(64), &s) {
+                    log::warn!("background video: {e:#}");
+                    s.failed.store(true, Ordering::Relaxed);
+                }
+            })
+            .expect("a thread for the background video");
+        Self { shared, clock: 0.0, last: None, started: false }
+    }
+}
+
+/// `run_loop` for a whole file kept in memory: each lap decodes it again from the start.
+fn run_file_loop(file: &[u8], side: u32, shared: &Shared) -> anyhow::Result<()> {
+    let (track, samples) = file_samples(file)?;
+    let (times, length) = loop_times(&samples.iter().map(|s| s.1).collect::<Vec<_>>());
+    let samples: Vec<(Vec<u8>, f64)> = samples.into_iter().zip(times).map(|((data, _), t)| (data, t)).collect();
+    log::info!("background video: {} frames, {length:.1} s", samples.len());
+    let room = || loop {
+        if shared.stop.load(Ordering::Relaxed) {
+            return false;
+        }
+        if shared.frames.lock().unwrap().len() < LOOP_READY {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    let step = |yuv: &openh264::decoder::DecodedYUV| (yuv.dimensions().0 / side as usize).max(1);
+    for lap in 0u64.. {
+        let mut decoder = new_decoder(&track)?;
+        let mut pending: BinaryHeap<Pts> = BinaryHeap::new();
+        let at = |pts: f64| lap as f64 * length + pts;
+        for (data, pts) in &samples {
+            pending.push(Pts(*pts));
+            let Ok(Some(yuv)) = decoder.decode(data) else { continue };
+            let Some(Pts(pts)) = pending.pop() else { continue };
+            let image = scaled_image(&yuv, step(&yuv), track.colors);
+            if !room() {
+                return Ok(());
+            }
+            shared.frames.lock().unwrap().push_back(Frame { pts: at(pts), image });
+        }
+        let rest: Vec<egui::ColorImage> = decoder.flush_remaining().unwrap_or_default().iter().map(|yuv| scaled_image(yuv, step(yuv), track.colors)).collect();
+        for image in rest {
+            let Some(Pts(pts)) = pending.pop() else { break };
+            if !room() {
+                return Ok(());
+            }
+            shared.frames.lock().unwrap().push_back(Frame { pts: at(pts), image });
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

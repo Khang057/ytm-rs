@@ -243,8 +243,13 @@ pub fn background(app: &mut App, ui: &mut Ui, screen: Rect, now: f64) {
         return;
     }
     painter.rect_filled(screen, 0.0, base_color(app));
+    // Your own picture (custom_bg.rs) takes the album art's place. Dark pages keep it
+    // brighter than the art's dim: a photo is mostly mid-tones, the blurred art isn't.
+    let custom = crate::custom_bg::paint(ui.ctx(), &painter, screen, if light { 1.0 } else { (0.3 + dim).clamp(0.3, 1.0) });
     let art = matches!(mode, BgMode::Kawarp | BgMode::CoverStatic | BgMode::CoverFullbleed);
-    if let Some(bg) = app.bg.as_ref().filter(|_| art) {
+    if custom {
+        // Nothing over it but the shade below.
+    } else if let Some(bg) = app.bg.as_ref().filter(|_| art) {
         let blend = theme::ease_in_out(((now - app.art_changed - b.crossfade_delay as f64) / b.crossfade_secs.max(0.05) as f64) as f32);
         if blend < 1.0 {
             // The crossfade to new art finishes even while paused.
@@ -275,12 +280,16 @@ pub fn background(app: &mut App, ui: &mut Ui, screen: Rect, now: f64) {
     }
     if light {
         // A solid theme's light colour needs no wash.
-        if mode != BgMode::Solid {
+        if custom {
+            // A light veil, not the art's near-white one: the picture should still show.
+            let wash = (0.4 / app.bg_brightness).clamp(0.0, 0.85);
+            painter.rect_filled(screen, 0.0, Color32::from_white_alpha((wash * 255.0).round() as u8));
+        } else if mode != BgMode::Solid {
             // Background brightness thins or thickens it (212 at 100%).
             let wash = 1.0 - (1.0 - 212.0 / 255.0) / app.bg_brightness;
             painter.rect_filled(screen, 0.0, Color32::from_white_alpha((wash * 255.0).round() as u8));
         }
-    } else if mode != BgMode::Solid {
+    } else if mode != BgMode::Solid || custom {
         // Keep text readable: darken toward the bottom and under the sidebar.
         vgradient(&painter, screen, theme::shade(0.12), theme::shade(0.55));
     }

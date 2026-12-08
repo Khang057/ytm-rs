@@ -164,7 +164,8 @@ impl Snow {
             let size = 3.0 + 9.0 * f.z;
             crystal(&mut shapes, p, size, f.rot, egui::Stroke::new((size * 0.12).max(0.8), color(a)));
             // Now and then a near crystal catches the light.
-            if f.z > 0.8 && (now * 3.0 + f.phase * 5.0).sin() > 0.97 {
+            // Not on light pages, where a pale halo reads as a grey blot.
+            if !light && f.z > 0.8 && (now * 3.0 + f.phase * 5.0).sin() > 0.97 {
                 for (k, r) in [(0.10, 1.9), (0.16, 1.3), (0.28, 0.8)] {
                     shapes.push(egui::Shape::circle_filled(p, size * r, color(k)));
                 }

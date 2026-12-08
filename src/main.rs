@@ -17,6 +17,7 @@ mod audio;
 mod awake;
 mod backdrop;
 mod seasonal;
+mod custom_bg;
 mod backend;
 mod bidi;
 mod cache;

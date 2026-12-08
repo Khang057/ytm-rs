@@ -3319,6 +3319,15 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
             percent_stepper(ui, &mut app.bg_brightness, super::shell::BG_BRIGHTNESS, tr!("settings-brighter"), tr!("settings-darker"));
         });
         divider(ui);
+        setting_row(ui, tr!("settings-background-image"), Some(tr!("settings-background-image-desc")), |ui| {
+            if crate::custom_bg::set() && ui.button(tr!("settings-background-image-remove")).clicked() {
+                crate::custom_bg::clear();
+            }
+            if ui.button(tr!("settings-background-image-choose")).clicked() {
+                crate::custom_bg::pick(ui.ctx());
+            }
+        });
+        divider(ui);
         setting_row(ui, tr!("settings-flat-background"), Some(tr!("settings-flat-background-desc")), |ui| {
             toggle(ui, &mut app.flat_bg, tr!("settings-flat-background"));
             // Next to the toggle. Only a pick is kept, so the theme's colour follows light and dark.
