@@ -3438,6 +3438,15 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
                 }
             }
         });
+        if crate::seasonal::enabled() {
+            divider(ui);
+            setting_row(ui, tr!("settings-snow-drift"), Some(tr!("settings-snow-drift-desc")), |ui| {
+                let mut on = crate::seasonal::drifts();
+                if toggle(ui, &mut on, tr!("settings-snow-drift")).changed() {
+                    crate::seasonal::set_drifts(on);
+                }
+            });
+        }
         divider(ui);
         setting_row(ui, tr!("settings-flat-background"), Some(tr!("settings-flat-background-desc")), |ui| {
             toggle(ui, &mut app.flat_bg, tr!("settings-flat-background"));

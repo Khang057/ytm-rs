@@ -12,8 +12,8 @@
 //! - Music: the playing song's loudness makes the snow fall faster and swirl more.
 //! - Drifts: near flakes that land on the player bar's top edge stay there, and over
 //!   minutes build a drift along it, slumping where it gets steep. Brush the pointer
-//!   along it and the snow there is thrown up, to fall and settle again. Minimizing the
-//!   window clears it.
+//!   along it and the snow there is thrown up, to fall and settle again. Only in the full
+//!   window (not the mini player), and only while the Snow drifts setting is on.
 //!
 //! On from December 1 to January 15, unless turned off in Settings › Appearance › Snow,
 //! where its color can be picked too (kept in `<data dir>/snow`). `YTM_SEASON=snow`
@@ -80,6 +80,8 @@ static SNOW: Mutex<Option<Snow>> = Mutex::new(None);
 struct Conf {
     on: bool,
     color: Option<Color32>,
+    /// Whether it drifts on the player bar.
+    drift: bool,
 }
 
 static CONF: Mutex<Option<Conf>> = Mutex::new(None);
@@ -88,9 +90,10 @@ fn conf_file() -> std::path::PathBuf {
     crate::data_dir().join("snow")
 }
 
-/// The file is two lines: `on` or `off`, then a color as `#rrggbb` or nothing.
+/// The file is three lines: `on` or `off`, a color as `#rrggbb` or nothing, then
+/// `drift` or `nodrift`.
 fn conf() -> Conf {
-    let Ok(mut c) = CONF.lock() else { return Conf { on: true, color: None } };
+    let Ok(mut c) = CONF.lock() else { return Conf { on: true, color: None, drift: true } };
     *c.get_or_insert_with(|| {
         let text = std::fs::read_to_string(conf_file()).unwrap_or_default();
         let mut lines = text.lines();
@@ -100,7 +103,8 @@ fn conf() -> Conf {
             let v = u32::from_str_radix(h, 16).ok().filter(|_| h.len() == 6)?;
             Some(Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8))
         });
-        Conf { on, color }
+        let drift = lines.next().map(str::trim) != Some("nodrift");
+        Conf { on, color, drift }
     })
 }
 
@@ -109,7 +113,8 @@ fn save(conf: Conf) {
         *c = Some(conf);
     }
     let color = conf.color.map_or(String::new(), |c| format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b()));
-    if let Err(e) = std::fs::write(conf_file(), format!("{}\n{color}\n", if conf.on { "on" } else { "off" })) {
+    let drift = if conf.drift { "drift" } else { "nodrift" };
+    if let Err(e) = std::fs::write(conf_file(), format!("{}\n{color}\n{drift}\n", if conf.on { "on" } else { "off" })) {
         log::warn!("snow: couldn't save the setting: {e}");
     }
 }
@@ -121,6 +126,15 @@ pub fn enabled() -> bool {
 
 pub fn set_enabled(on: bool) {
     save(Conf { on, ..conf() });
+}
+
+/// Whether snow drifts on the player bar (the Snow drifts toggle).
+pub fn drifts() -> bool {
+    conf().drift
+}
+
+pub fn set_drifts(drift: bool) {
+    save(Conf { drift, ..conf() });
 }
 
 /// The color picked for the snow, if any.
@@ -447,13 +461,9 @@ pub fn paint(ctx: &egui::Context, painter: &Painter, rect: Rect, now: f64, level
     });
     snow.fit(rect);
     snow.ledge = ledge;
-    // Minimized (or hidden to the tray): nothing is drawn meanwhile, so a long gap since
-    // the last frame means the window was put away. It comes back with the drift gone,
-    // to build up again.
-    let away = ctx.input(|i| i.viewport().minimized == Some(true)) || now - snow.last > 3.0;
-    if away {
+    if !drifts() {
+        snow.ledge = None;
         snow.pile = [0.0; PILE_BINS];
-        snow.flakes.retain(|f| !f.loose);
     }
     let still = crate::theme::anim_off();
     if !still {

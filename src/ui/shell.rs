@@ -238,6 +238,8 @@ pub fn background(app: &mut App, ui: &mut Ui, screen: Rect, now: f64) {
         return;
     }
     let mode = page_mode(look);
+    // Snow drifts only in the full window: the mini player's bar is the whole window.
+    let full = app.mini.layout(ui.ctx()) == super::mini::Layout::Full;
     // Light pages are the art at full strength under a white wash, a pale tint of the cover.
     let light = theme::light();
     let dim = if light { 1.0 } else { (look.app.page_dim.unwrap_or(b.page_dim) * app.bg_brightness).clamp(0.02, 1.0) };
@@ -247,7 +249,7 @@ pub fn background(app: &mut App, ui: &mut Ui, screen: Rect, now: f64) {
     // Windows' material shows through instead of the theme's colour, lightly tinted.
     if crate::backdrop::shows() {
         painter.rect_filled(screen, 0.0, if light { Color32::from_white_alpha(40) } else { Color32::from_black_alpha(40) });
-        snow(app, ui, &painter, screen, now, light, true);
+        snow(app, ui, &painter, screen, now, light, full);
         return;
     }
     painter.rect_filled(screen, 0.0, base_color(app));
@@ -307,7 +309,7 @@ pub fn background(app: &mut App, ui: &mut Ui, screen: Rect, now: f64) {
         let c = crate::preset::paint(&look.app.page_wash_color, app.accent_color());
         vgradient(&painter, Rect::from_min_size(screen.min, vec2(screen.width(), px)), theme::with_alpha(c, a), Color32::TRANSPARENT);
     }
-    snow(app, ui, &painter, screen, now, light, true);
+    snow(app, ui, &painter, screen, now, light, full);
 }
 
 /// A theme's soft light: an ellipse of colour fading out. Six triangles' worth of rings,
