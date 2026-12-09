@@ -60,9 +60,9 @@ jobs:
           notes=$(printf '%s\n' \
             "Bản mới nhất, tải không cần tài khoản GitHub." \
             "" \
-            "- **Windows:** tải \`ytm-rs-setup-…-windows-x64.exe\` (cài đặt) hoặc \`ytm-rs-portable-…-windows-x64.zip\` (giải nén là chạy)." \
+            "- **Windows:** tải \`ytm-rs-setup-….exe\` (cài đặt) hoặc \`ytm-rs-portable-….zip\` (giải nén là chạy). Laptop chip Snapdragon: bản có chữ \`arm64\`." \
             "- **Mac (mọi loại chip):** tải file \`…-macos-x86_64\`. Mac chip M chạy qua Rosetta; lần đầu mở: chuột phải vào app → Open → Open." \
-            "- **Linux:** file \`linux\` (.AppImage / .deb / .rpm)." \
+            "- **Linux:** \`.AppImage\` (mọi bản), \`.deb\` (Ubuntu, Debian) hoặc \`.rpm\` (Fedora)." \
             "" \
             "Windows/Chrome có thể cảnh báo vì app không có chữ ký số: chọn Keep / More info → Run anyway." \
             "" \
