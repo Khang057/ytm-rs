@@ -67,5 +67,7 @@ jobs:
             "Windows/Chrome có thể cảnh báo vì app không có chữ ký số: chọn Keep / More info → Run anyway." \
             "" \
             "Build từ commit ${sha:0:7}, lượt chạy $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$RUN")
-          gh release delete ban-moi --yes --cleanup-tag 2>/dev/null || true
-          gh release create ban-moi --prerelease --target "$sha" --title "Bản mới nhất (tuyết pha lê)" --notes "$notes" $(ls *.exe *.zip *.dmg *.AppImage *.deb *.rpm 2>/dev/null)
+          # The tag `ban-moi` stays where it was put by hand: this job's token may not
+          # make a tag on a commit that changes workflows, so it only swaps the release.
+          gh release delete ban-moi --yes 2>/dev/null || true
+          gh release create ban-moi --prerelease --verify-tag --title "Bản mới nhất (tuyết pha lê)" --notes "$notes" $(ls *.exe *.zip *.dmg *.AppImage *.deb *.rpm 2>/dev/null)
