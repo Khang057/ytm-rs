@@ -24,7 +24,7 @@ on:
     tags: ["v*"]
     branches: [main]
     # The download page's own workflow builds nothing.
-    paths-ignore: [.github/workflows/share.yml]
+    paths-ignore: [.github/workflows/share.yml, docs/demo/**]
   workflow_dispatch:
     inputs:
       nightly:

@@ -60,6 +60,26 @@ jobs:
           notes=$(printf '%s\n' \
             "Bản mới nhất, tải không cần tài khoản GitHub." \
             "" \
+            "### Xem trước" \
+            "" \
+            "**Trang chủ có tuyết rơi**" \
+            "" \
+            "![Trang chủ](https://raw.githubusercontent.com/$GH_REPO/main/docs/demo/trang-chu.gif)" \
+            "" \
+            "**Màn hình đang phát**" \
+            "" \
+            "![Đang phát](https://raw.githubusercontent.com/$GH_REPO/main/docs/demo/now-playing.gif)" \
+            "" \
+            "**Mini player trên màn hình**" \
+            "" \
+            "![Mini player](https://raw.githubusercontent.com/$GH_REPO/main/docs/demo/mini-player.gif)" \
+            "" \
+            "**Đổi giao diện**" \
+            "" \
+            "![Đổi giao diện](https://raw.githubusercontent.com/$GH_REPO/main/docs/demo/doi-theme.gif)" \
+            "" \
+            "### Tải về" \
+            "" \
             "- **Windows:** tải \`ytm-rs-setup-….exe\` (cài đặt) hoặc \`ytm-rs-portable-….zip\` (giải nén là chạy). Laptop chip Snapdragon: bản có chữ \`arm64\`." \
             "- **Mac (mọi loại chip):** tải file \`…-macos-x86_64\`. Mac chip M chạy qua Rosetta; lần đầu mở: chuột phải vào app → Open → Open." \
             "- **Linux:** \`.AppImage\` (mọi bản), \`.deb\` (Ubuntu, Debian) hoặc \`.rpm\` (Fedora)." \
@@ -70,4 +90,4 @@ jobs:
           # The tag `ban-moi` stays where it was put by hand: this job's token may not
           # make a tag on a commit that changes workflows, so it only swaps the release.
           gh release delete ban-moi --yes 2>/dev/null || true
-          gh release create ban-moi --prerelease --verify-tag --title "Bản mới nhất (tuyết pha lê)" --notes "$notes" $(ls *.exe *.zip *.dmg *.AppImage *.deb *.rpm 2>/dev/null)
+          gh release create ban-moi --prerelease --verify-tag --title "Bản mới nhất" --notes "$notes" $(ls *.exe *.zip *.dmg *.AppImage *.deb *.rpm 2>/dev/null)
