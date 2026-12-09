@@ -1,0 +1,71 @@
+# This fork's download page for friends: github.com/Khang057/ytm-rs/releases/tag/ban-moi
+#
+# A build's files live under its run's Artifacts, which only signed-in GitHub users can
+# download. After each Release build of main, this puts that build's files on one fixed
+# release, `ban-moi`, which anyone can download from without an account. It's marked a
+# pre-release, so the app's updater (stable channel) passes it by.
+
+name: Share
+
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/share.yml]
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: share
+  cancel-in-progress: false
+
+jobs:
+  share:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Put the newest build on the download page
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          # The run that just finished, or else the newest Release run of main that has
+          # the Windows build (some runs lose a Mac build to GitHub's queue, not all).
+          if [ -z "$RUN" ]; then
+            for id in $(gh run list --workflow Release --branch main --limit 10 --json databaseId,status --jq '.[] | select(.status == "completed") | .databaseId'); do
+              if gh api "repos/$GH_REPO/actions/runs/$id/artifacts" --jq '.artifacts[].name' | grep -qx windows-x64; then
+                RUN=$id
+                break
+              fi
+            done
+          fi
+          [ -n "$RUN" ] || { echo "no build with the Windows app"; exit 1; }
+          mkdir files
+          gh run download "$RUN" --dir files
+          if [ ! -d files/windows-x64 ]; then
+            echo "run $RUN has no Windows app; the page stays as it was"
+            exit 0
+          fi
+          # Just what people install: the setup programs, the portable zips, Linux's.
+          find files -type f \( -name '*.exe' -o -name '*.zip' -o -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' \) -exec mv -t . {} +
+          ls -l *.exe *.zip *.dmg 2>/dev/null || true
+          sha=$(gh api "repos/$GH_REPO/actions/runs/$RUN" --jq .head_sha)
+          notes=$(printf '%s\n' \
+            "Bản mới nhất, tải không cần tài khoản GitHub." \
+            "" \
+            "- **Windows:** tải \`ytm-rs-setup-…-windows-x64.exe\` (cài đặt) hoặc \`ytm-rs-portable-…-windows-x64.zip\` (giải nén là chạy)." \
+            "- **Mac (mọi loại chip):** tải file \`…-macos-x86_64\`. Mac chip M chạy qua Rosetta; lần đầu mở: chuột phải vào app → Open → Open." \
+            "- **Linux:** file \`linux\` (.AppImage / .deb / .rpm)." \
+            "" \
+            "Windows/Chrome có thể cảnh báo vì app không có chữ ký số: chọn Keep / More info → Run anyway." \
+            "" \
+            "Build từ commit ${sha:0:7}, lượt chạy $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$RUN")
+          gh release delete ban-moi --yes --cleanup-tag 2>/dev/null || true
+          gh release create ban-moi --prerelease --target "$sha" --title "Bản mới nhất (tuyết pha lê)" --notes "$notes" $(ls *.exe *.zip *.dmg *.AppImage *.deb *.rpm 2>/dev/null)

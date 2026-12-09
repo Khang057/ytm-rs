@@ -23,6 +23,8 @@ on:
   push:
     tags: ["v*"]
     branches: [main]
+    # The download page's own workflow builds nothing.
+    paths-ignore: [.github/workflows/share.yml]
   workflow_dispatch:
     inputs:
       nightly:
