@@ -275,15 +275,22 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-  # One job per architecture, side by side, as on Windows. Both run on the Apple
-  # silicon runner; the Intel build is cross-compiled there.
+  # One job per architecture, side by side, as on Windows.
   macos:
     needs: prepare
     if: needs.prepare.outputs.skip != 'true'
-    runs-on: macos-latest
+    # This fork: each architecture on its own kind of runner, so when GitHub is short of
+    # Apple silicon runners (jobs cancelled, never picked up) the Intel one still builds,
+    # and an Intel build runs on Apple silicon Macs too, under Rosetta.
+    runs-on: ${{ matrix.runner }}
     strategy:
+      fail-fast: false
       matrix:
-        arch: [aarch64, x86_64]
+        include:
+          - arch: aarch64
+            runner: macos-latest
+          - arch: x86_64
+            runner: macos-15-intel
     name: macos (${{ matrix.arch }})
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
