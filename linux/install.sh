@@ -5,12 +5,12 @@
 # manager (that step asks for your password).
 #
 # Run it from the extracted download, or straight from the web, which fetches the
-# latest release first:
-#   curl -fsSL https://raw.githubusercontent.com/grapedjuice/ytm-rs/main/linux/install.sh | sh
+# fork's download page first:
+#   curl -fsSL https://raw.githubusercontent.com/Khang057/ytm-rs/main/linux/install.sh | sh
 # `install.sh --uninstall` removes it again.
 set -e
 
-repo=grapedjuice/ytm-rs
+repo=Khang057/ytm-rs
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 lib=$HOME/.local/lib/ytm-rs
 bin=$HOME/.local/bin
@@ -39,8 +39,9 @@ if [ ! -f "$here/ytm-rs" ]; then
     arch=$(uname -m)
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
-    url=$(curl -fsSL "https://api.github.com/repos/$repo/releases/latest" | grep -o "https://[^\"]*/ytm-rs-[0-9][^\"/]*-linux-$arch\.tar\.gz" | head -n 1)
-    [ -n "$url" ] || { echo "No Linux $arch download in the latest release."; exit 1; }
+    # This fork's builds are on its download page, the `ban-moi` release.
+    url=$(curl -fsSL "https://api.github.com/repos/$repo/releases/tags/ban-moi" | grep -o "https://[^\"]*/ytm-rs-[0-9][^\"/]*-linux-$arch\.tar\.gz" | head -n 1)
+    [ -n "$url" ] || { echo "No Linux $arch download on the download page yet."; exit 1; }
     echo "Downloading $(basename "$url")"
     curl -fL# "$url" | tar -xz -C "$tmp"
     here=$(dirname "$(find "$tmp" -name ytm-rs -type f | head -n 1)")

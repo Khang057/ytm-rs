@@ -15,7 +15,7 @@
 
   <p>
     <a href="https://grapedjuice.github.io/ytm-rs/">Website</a> ·
-    <a href="https://github.com/grapedjuice/ytm-rs/releases/latest">Download</a> ·
+    <a href="https://github.com/Khang057/ytm-rs/releases/tag/ban-moi">Download</a> ·
     <a href="#features">Features</a> ·
     <a href="#installation">Installation</a> ·
     <a href="#building-from-source">Build from source</a> ·
@@ -23,6 +23,21 @@
     <a href="https://discord.gg/wj9ycNgHV6">Discord</a>
   </p>
 </div>
+
+> [!NOTE]
+> **Đây là bản fork của [grapedjuice/ytm-rs](https://github.com/grapedjuice/ytm-rs)**, do [Khang057](https://github.com/Khang057) làm lại cho mình và bạn bè, thêm:
+>
+> - **Tuyết pha lê** rơi trên nền từ 1/12 đến 15/1, dạt theo chuột, rơi nhanh hơn khi nhạc to, **đọng thành lớp** trên thanh phát nhạc (rê chuột để hất đi). Tắt, đổi màu tuyết, tắt tuyết đọng trong **Settings › Appearance**.
+> - **Ảnh hoặc video nền của riêng bạn** thay cho bìa album, chỉnh **độ mờ** và **chọn khung** (kéo, phóng to) ngay trong Settings › Appearance.
+> - Bản gốc không tự cập nhật đè lên mất các thay đổi này. Bản fork mới thì tải ở trang dưới đây rồi cài đè lên.
+>
+> **Tải về:** [github.com/Khang057/ytm-rs/releases/tag/ban-moi](https://github.com/Khang057/ytm-rs/releases/tag/ban-moi) (không cần tài khoản GitHub, có ảnh demo). Linux:
+>
+> ```sh
+> curl -fsSL https://raw.githubusercontent.com/Khang057/ytm-rs/main/linux/install.sh | sh
+> ```
+>
+> Mọi phần còn lại là công của tác giả gốc, giấy phép GPL-3.0 như bản gốc. *This is a personal fork with seasonal snow and custom picture/video backgrounds; downloads are on the link above.*
 
 <p align="center">
   <img src="docs/readme/v2/hero.jpg" alt="ytm-rs playing Espresso by Sabrina Carpenter with synced lyrics in the Apple Music theme, in front of the Home page, with the mini player floating over both" width="100%">
@@ -106,7 +121,7 @@ Most YouTube Music desktop apps are the website running in a hidden browser. ytm
 
 ## Installation
 
-Downloads for every platform are on the [latest release](https://github.com/grapedjuice/ytm-rs/releases/latest). Once installed, ytm-rs keeps itself up to date; you can turn this off, or switch to nightly builds, in **Settings › About › Updates**.
+Downloads for every platform of this fork are on its [download page](https://github.com/Khang057/ytm-rs/releases/tag/ban-moi). (The original app's are on [grapedjuice/ytm-rs's latest release](https://github.com/grapedjuice/ytm-rs/releases/latest); installing those gets the original, without this fork's changes.) This fork's builds don't update themselves yet: download the new one from the page and install it over the old.
 
 Update checks use GitHub's API, which allows 60 requests an hour without a token, shared by everyone on your IP address. Behind a busy VPN, proxy or shared network, that can run out. If Settings says GitHub is limiting update checks, create a [personal access token](https://github.com/settings/personal-access-tokens/new) (it needs no permissions; public repositories only) and set it as the `YTM_GITHUB_TOKEN` environment variable. ytm-rs sends it only to `api.github.com`.
 
@@ -122,7 +137,7 @@ Download `ytm-rs-setup-<version>.exe` and run it. Most PCs (Intel or AMD) need t
 <details>
 <summary><b>macOS</b></summary>
 
-Download `ytm-rs-setup-<version>-macos-aarch64.dmg` (Apple silicon) or `-macos-x86_64.dmg` (Intel), open it, and drag **ytm-rs** to Applications. Requires macOS 11 or later.
+Download `ytm-rs-setup-<version>-macos-aarch64.dmg` (Apple silicon) or `-macos-x86_64.dmg` (Intel; on this fork's page often the only one, and it runs on Apple silicon too, under Rosetta), open it, and drag **ytm-rs** to Applications. Requires macOS 11 or later.
 
 The app isn't notarized, so the first time, right-click it and pick **Open**, or run:
 
@@ -138,7 +153,7 @@ Sign-ins are kept in your login Keychain. Jam links don't open the app on macOS 
 <summary><b>Linux</b></summary>
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/grapedjuice/ytm-rs/main/linux/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Khang057/ytm-rs/main/linux/install.sh | sh
 ```
 
 This installs ytm-rs for your user (no root) in `~/.local/lib/ytm-rs`, with a `ytm-rs` command and an app menu entry. If WebKitGTK, other required libraries or desktop-file-utils (which lets the browser open jam links in the app) are missing, it installs them too (that step asks for your password). You can also download `ytm-rs-<version>-linux-x86_64.tar.gz`, extract it and run `./install.sh`.
@@ -190,7 +205,7 @@ Sign-ins are still kept by the system (Credential Manager, Keychain or your keyr
 You need the [Rust toolchain](https://rustup.rs/).
 
 ```sh
-git clone https://github.com/grapedjuice/ytm-rs.git
+git clone https://github.com/Khang057/ytm-rs.git
 cd ytm-rs
 ```
 
