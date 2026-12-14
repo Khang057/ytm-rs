@@ -21,6 +21,7 @@ mod integrations;
 mod jam;
 mod karaoke;
 mod lists;
+mod lyricshow;
 mod lyric_prefs;
 mod mini;
 mod notes;
@@ -915,6 +916,8 @@ pub struct App {
     full_rate_frame: bool,
     lyric_prefs: lyric_prefs::Prefs,
     lyric_view: karaoke::View,
+    /// The lyrics show's own lyrics view (lyricshow.rs), apart from Now playing's.
+    lyricshow_view: karaoke::View,
     lyric_clock: lyric_prefs::Clock,
     /// Rotation of a "record" cover (radians); advances only while playing.
     record_angle: f64,
@@ -1433,6 +1436,7 @@ impl App {
                 p
             },
             lyric_view: Default::default(),
+            lyricshow_view: Default::default(),
             lyric_clock: Default::default(),
             record_angle: 0.0,
             logged_in,
@@ -1977,6 +1981,7 @@ impl eframe::App for App {
         // Before anything is timed this frame: toasts and the recognize window expire here.
         theme::set_anim_speed(ctx, self.anim_speed);
         self.lyric_view.release_hidden(ctx.cumulative_pass_nr());
+        self.lyricshow_view.release_hidden(ctx.cumulative_pass_nr());
         let now = ctx.input(|i| i.time);
         let focused = ctx.input(|i| i.focused);
         let refocused = window_refocused(&mut self.was_focused, focused);
@@ -2508,6 +2513,8 @@ impl eframe::App for App {
         theme::set_mode(&ctx, bar_light);
         self.draw_dialog(&ctx);
         palette::show(self, &ctx);
+        // The lyrics show (lyricshow.rs), over everything while it's open.
+        lyricshow::overlay(self, &ctx, now);
         hotkeys::capture_dialog(self, &ctx);
         notes::card(self, &ctx);
         notes::dialog(self, &ctx);
