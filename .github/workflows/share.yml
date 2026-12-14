@@ -53,6 +53,17 @@ jobs:
             echo "run $RUN has no Windows app; the page stays as it was"
             exit 0
           fi
+          # GitHub sometimes can't find a Mac runner and cancels those jobs: rather than
+          # drop the Mac downloads, take each missing one from the newest run that has it.
+          for mac in macos-x86_64 macos-aarch64; do
+            [ -d "files/$mac" ] && continue
+            for id in $(gh run list --workflow Release --branch main --limit 15 --json databaseId,status --jq '.[] | select(.status == "completed") | .databaseId'); do
+              if gh api "repos/$GH_REPO/actions/runs/$id/artifacts" --jq '.artifacts[].name' | grep -qx "$mac"; then
+                echo "$mac from run $id (an older build)"
+                gh run download "$id" --name "$mac" --dir "files/$mac" && break
+              fi
+            done
+          done
           # Just what people install: the setup programs, the portable zips, Linux's.
           find files -type f \( -name '*.exe' -o -name '*.zip' -o -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*.tar.gz' -o -name '*.pkg.tar.zst' \) -exec mv -t . {} +
           ls -l *.exe *.zip *.dmg 2>/dev/null || true
