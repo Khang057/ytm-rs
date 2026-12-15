@@ -2428,12 +2428,6 @@ fn options_menu(app: &mut App, ui: &mut Ui, track: &crate::model::Track, lyrics:
         menu_divider(ui);
         if lyrics {
             lyric_options(app, ui);
-            // The lyrics show (lyricshow.rs), with the lyrics' own settings.
-            let show = crate::tr!("player-with-shortcut", action = crate::tr!("lyricshow-open"), key = "Ctrl+Shift+L");
-            if widgets::menu_action(ui, Some(icon::SPARKLES), &show) {
-                super::lyricshow::toggle();
-                ui.close();
-            }
             menu_divider(ui);
         }
         if app.shown_video().is_some() {
