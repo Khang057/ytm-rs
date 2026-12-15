@@ -29,7 +29,6 @@
 >
 > - **Tuyết pha lê** rơi trên nền từ 1/12 đến 15/1, dạt theo chuột, rơi nhanh hơn khi nhạc to, **đọng thành lớp** trên thanh phát nhạc (rê chuột để hất đi). Tắt, đổi màu tuyết, tắt tuyết đọng trong **Settings › Appearance**.
 > - **Ảnh hoặc video nền của riêng bạn** thay cho bìa album, chỉnh **độ mờ** và **chọn khung** (kéo, phóng to) ngay trong Settings › Appearance.
-> - **Lyrics show** cho video TikTok: lời bài hát diễn ra trên một desktop giả (code, terminal, thư mục, Notepad, thông báo) trên nền động, chữ sáng lên y như Now playing; khung **dọc 9:16** hoặc **ngang**. Mở bằng nút ✨ ở Now playing hoặc **Ctrl+Shift+L**, rồi quay màn hình khung đó.
 > - Bản gốc không tự cập nhật đè lên mất các thay đổi này. Bản fork mới thì tải ở trang dưới đây rồi cài đè lên.
 >
 > **Tải về:** [github.com/Khang057/ytm-rs/releases/tag/ban-moi](https://github.com/Khang057/ytm-rs/releases/tag/ban-moi) (không cần tài khoản GitHub, có ảnh demo). Linux:

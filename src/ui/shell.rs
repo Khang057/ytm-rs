@@ -238,9 +238,8 @@ pub fn background(app: &mut App, ui: &mut Ui, screen: Rect, now: f64) {
         return;
     }
     let mode = page_mode(look);
-    // Snow drifts only in the full window: the mini player's bar is the whole window, and
-    // the lyrics show has none.
-    let full = app.mini.layout(ui.ctx()) == super::mini::Layout::Full && !super::lyricshow::is_open();
+    // Snow drifts only in the full window: the mini player's bar is the whole window.
+    let full = app.mini.layout(ui.ctx()) == super::mini::Layout::Full;
     // Light pages are the art at full strength under a white wash, a pale tint of the cover.
     let light = theme::light();
     let dim = if light { 1.0 } else { (look.app.page_dim.unwrap_or(b.page_dim) * app.bg_brightness).clamp(0.02, 1.0) };

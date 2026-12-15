@@ -84,10 +84,3 @@ player-sleep-timer = Sleep timer
 player-sleep-off = Off
 player-sleep-minutes = { $minutes } min
 player-sleep-song-end = End of song
-
-lyricshow-open = Lyrics show
-lyricshow-title = Lyrics show
-lyricshow-tall = Tall 9:16
-lyricshow-wide = Wide
-lyricshow-close = Close (Esc)
-lyricshow-hint = These hide when the pointer rests. Record the frame with your screen recorder.

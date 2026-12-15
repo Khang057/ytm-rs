@@ -80,10 +80,3 @@ player-sleep-timer = Hẹn giờ tắt
 player-sleep-off = Tắt
 player-sleep-minutes = { $minutes } phút
 player-sleep-song-end = Hết bài hát
-
-lyricshow-open = Lyrics show
-lyricshow-title = Lyrics show
-lyricshow-tall = Dọc 9:16
-lyricshow-wide = Ngang
-lyricshow-close = Đóng (Esc)
-lyricshow-hint = Các nút này tự ẩn khi để yên chuột. Quay khung bằng phần mềm quay màn hình.

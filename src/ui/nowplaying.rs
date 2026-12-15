@@ -476,12 +476,6 @@ fn header_extras(app: &mut App, ui: &mut Ui, full_w: f32, t: f32, alpha: f32, co
     }
     let chip = |ui: &mut Ui, label: &str, on: bool| if compact { super::titlebar::notch_chip(ui, label, on) } else { widgets::default_chip(ui, label, on) };
     let (g, name) = if app.fullscreen { (icon::SHRINK, crate::tr!("player-exit-full-screen")) } else { (icon::EXPAND, crate::tr!("player-full-screen")) };
-    // The lyrics show (lyricshow.rs), beside full screen.
-    let show_tip = crate::tr!("player-with-shortcut", action = crate::tr!("lyricshow-open"), key = "Ctrl+Shift+L");
-    let show_btn = if compact { super::titlebar::notch_button(ui, icon::SPARKLES, 15.0, &show_tip, false) } else { icon_button(ui, icon::SPARKLES, 18.0, &show_tip, false) };
-    if show_btn.clicked() {
-        super::lyricshow::toggle();
-    }
     let fs_btn = if compact { super::titlebar::notch_button(ui, g, 15.0, name, false) } else { icon_button(ui, g, 18.0, name, false) };
     if fs_btn.clicked() {
         let fs = !app.fullscreen;
