@@ -56,6 +56,49 @@ struct Flake {
     loose: bool,
 }
 
+/// The snow sways together to the song: every beat swings it the other way, like a
+/// crowd at a slow dance, and it settles back to straight once the music stops.
+#[derive(Default)]
+struct Dance {
+    /// The loudness over the last second or so, to hear a beat stand out against.
+    slow: f32,
+    /// The loudness just before, to catch it rising (a beat's onset, not a held note).
+    prev: f32,
+    /// Seconds since the last beat.
+    since: f32,
+    /// Which way the next beat swings: +1 right, -1 left; 0 at rest.
+    target: f32,
+    side: f32,
+    /// Where the swing is (-1..1) and how fast it's going.
+    swing: f32,
+    vel: f32,
+}
+
+impl Dance {
+    /// `level` is the song's raw loudness, 0 when paused.
+    fn step(&mut self, dt: f32, level: f32) {
+        self.since += dt;
+        let rising = level - self.prev;
+        self.prev = level;
+        let beat = level > 0.02 && level > self.slow * 1.18 && rising > 0.0 && self.since > 0.32;
+        self.slow += (level - self.slow) * (1.0 - (-dt * 1.2).exp());
+        if beat {
+            self.since = 0.0;
+            self.side = if self.side > 0.0 { -1.0 } else { 1.0 };
+            // A harder hit swings further.
+            self.target = self.side * (0.55 + ((level / self.slow.max(0.01)) - 1.0).clamp(0.0, 0.45));
+        }
+        // No beat for a while (a quiet bridge, paused): ease back to standing straight.
+        if self.since > 1.6 {
+            self.target *= (-dt * 1.5).exp();
+        }
+        // A soft spring toward the target: a sway, not a snap.
+        let (k, damp) = (38.0, 7.5);
+        self.vel += ((self.target - self.swing) * k - self.vel * damp) * dt;
+        self.swing += self.vel * dt;
+    }
+}
+
 struct Snow {
     flakes: Vec<Flake>,
     rect: Rect,
@@ -65,6 +108,8 @@ struct Snow {
     pointer: Option<Pos2>,
     /// Smoothed loudness, so the snow eases into and out of the chorus.
     energy: f32,
+    /// The whole snowfall swaying to the beat.
+    dance: Dance,
     /// The drift's depth in each column, and where it lies: the bar's top edge, from
     /// left to right, at y. None while there's no bar (Now playing, full screen): the
     /// drift waits, unseen, for it to come back.
@@ -193,6 +238,7 @@ impl Snow {
 
     fn step(&mut self, dt: f32, now: f32, pointer: Option<Pos2>, level: f32) {
         let rect = self.rect;
+        self.dance.step(dt, level / 3.0);
         self.energy += (level - self.energy) * (1.0 - (-dt * 4.0).exp());
         let e = self.energy.clamp(0.0, 1.0);
 
@@ -286,12 +332,13 @@ impl Snow {
         }
     }
 
-    fn draw(&self, painter: &Painter, light: bool, now: f32) {
+    fn draw(&self, painter: &Painter, light: bool) {
         let rect = self.rect;
         let center = rect.center();
         // Parallax: near flakes follow the pointer a little, far ones the other way.
         let look = self.pointer.map_or(Vec2::ZERO, |p| (p - center) / rect.size().max(vec2(1.0, 1.0)));
-        let bright = 0.75 + self.energy.clamp(0.0, 1.0) * 0.4;
+        // Steady: no flashing with the music, only the sway.
+        let bright = 0.9;
         // Ice on dark art; on a white wash it would vanish, so a cool slate there.
         let picked = color();
         let c = picked.unwrap_or_else(|| auto_color(light));
@@ -302,7 +349,8 @@ impl Snow {
         order.sort_by(|a, b| a.z.total_cmp(&b.z));
         let mut shapes = Vec::with_capacity(order.len() * 8);
         for f in order {
-            let p = f.pos + look * (f.z - 0.55) * 40.0;
+            // Near flakes sway wider, so the swing has depth.
+            let p = f.pos + look * (f.z - 0.55) * 40.0 + vec2(self.dance.swing * (6.0 + 26.0 * f.z), 0.0);
             if !rect.expand(16.0).contains(p) {
                 continue;
             }
@@ -312,14 +360,7 @@ impl Snow {
                 continue;
             }
             let size = 3.0 + 9.0 * f.z;
-            crystal(&mut shapes, p, size, f.rot, egui::Stroke::new((size * 0.12).max(0.8), color(a)));
-            // Now and then a near crystal catches the light.
-            // Not on light pages, where a pale halo reads as a grey blot.
-            if !light && f.z > 0.8 && (now * 3.0 + f.phase * 5.0).sin() > 0.97 {
-                for (k, r) in [(0.10, 1.9), (0.16, 1.3), (0.28, 0.8)] {
-                    shapes.push(egui::Shape::circle_filled(p, size * r, color(k)));
-                }
-            }
+            crystal(&mut shapes, p, size, f.rot + self.dance.swing * 0.35, egui::Stroke::new((size * 0.12).max(0.8), color(a)));
         }
         painter.extend(shapes);
         if let Some((l, r, y)) = self.ledge {
@@ -456,6 +497,7 @@ pub fn paint(ctx: &egui::Context, painter: &Painter, rect: Rect, now: f64, level
         wind: 0.0,
         pointer: None,
         energy: 0.0,
+        dance: Dance::default(),
         pile: [0.0; PILE_BINS],
         ledge: None,
     });
@@ -476,7 +518,7 @@ pub fn paint(ctx: &egui::Context, painter: &Painter, rect: Rect, now: f64, level
         ctx.request_repaint_after(std::time::Duration::from_millis(33));
     }
     snow.last = now;
-    snow.draw(painter, light, now as f32);
+    snow.draw(painter, light);
 }
 
 #[cfg(test)]
@@ -486,7 +528,7 @@ mod tests {
     #[test]
     fn flakes_stay_in_the_window() {
         let rect = Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0));
-        let mut s = Snow { flakes: Vec::new(), rect: Rect::NOTHING, last: 0.0, seed: 7, wind: 0.0, pointer: None, energy: 0.0, pile: [0.0; PILE_BINS], ledge: None };
+        let mut s = Snow { flakes: Vec::new(), rect: Rect::NOTHING, last: 0.0, seed: 7, wind: 0.0, pointer: None, energy: 0.0, dance: Dance::default(), pile: [0.0; PILE_BINS], ledge: None };
         s.fit(rect);
         assert_eq!(s.flakes.len(), 87);
         for k in 0..2000 {
@@ -498,7 +540,7 @@ mod tests {
     #[test]
     fn snow_drifts_on_the_bar_and_brushes_off() {
         let rect = Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0));
-        let mut s = Snow { flakes: Vec::new(), rect: Rect::NOTHING, last: 0.0, seed: 5, wind: 0.0, pointer: None, energy: 0.0, pile: [0.0; PILE_BINS], ledge: None };
+        let mut s = Snow { flakes: Vec::new(), rect: Rect::NOTHING, last: 0.0, seed: 5, wind: 0.0, pointer: None, energy: 0.0, dance: Dance::default(), pile: [0.0; PILE_BINS], ledge: None };
         s.fit(rect);
         s.ledge = Some((0.0, 800.0, 520.0));
         for k in 0..30 * 300 {
@@ -516,8 +558,30 @@ mod tests {
     }
 
     #[test]
+    fn the_snow_sways_to_the_beat_and_rests_when_it_stops() {
+        let mut d = Dance::default();
+        let mut sides = Vec::new();
+        // Two seconds of a beat every half second, quiet between.
+        for i in 0..240 {
+            let t = i as f32 / 120.0;
+            let level = if (t % 0.5) < 0.05 { 0.6 } else { 0.15 };
+            d.step(1.0 / 120.0, level);
+            if d.since == 0.0 {
+                sides.push(d.side);
+            }
+        }
+        assert!(sides.len() >= 3, "{sides:?}");
+        assert!(sides.windows(2).all(|w| w[0] != w[1]), "it swings back and forth: {sides:?}");
+        // Paused: back to straight.
+        for _ in 0..600 {
+            d.step(1.0 / 120.0, 0.0);
+        }
+        assert!(d.swing.abs() < 0.05, "{}", d.swing);
+    }
+
+    #[test]
     fn resizing_keeps_the_snow() {
-        let mut s = Snow { flakes: Vec::new(), rect: Rect::NOTHING, last: 0.0, seed: 3, wind: 0.0, pointer: None, energy: 0.0, pile: [0.0; PILE_BINS], ledge: None };
+        let mut s = Snow { flakes: Vec::new(), rect: Rect::NOTHING, last: 0.0, seed: 3, wind: 0.0, pointer: None, energy: 0.0, dance: Dance::default(), pile: [0.0; PILE_BINS], ledge: None };
         s.fit(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 800.0)));
         let x = s.flakes[0].pos.x;
         s.fit(Rect::from_min_size(Pos2::ZERO, vec2(500.0, 800.0)));
