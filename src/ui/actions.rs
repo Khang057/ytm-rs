@@ -860,7 +860,40 @@ impl App {
         super::nowplaying::wake_video_controls(ctx);
     }
 
+    /// The TikTok frame (tiktok.rs): Now playing stood up 9:16, laid out as in full
+    /// screen, the monitor left as it is. Leaving full screen (Esc, its button) leaves it.
+    pub(super) fn set_tiktok(&mut self, ctx: &egui::Context, on: bool, now: f64) {
+        if on == super::tiktok::on() {
+            return;
+        }
+        if on {
+            if self.fullscreen {
+                self.set_fullscreen(ctx, false);
+            }
+            if !self.no_lyrics() {
+                self.np_tab = NpTab::Lyrics;
+            }
+            self.np_open = true;
+            super::tiktok::enter(ctx, now);
+            self.fullscreen = true;
+            self.video_full = false;
+            self.seek_drag = None;
+            super::nowplaying::wake_cover_player(ctx);
+            ctx.request_repaint();
+        } else {
+            self.set_fullscreen(ctx, false);
+        }
+    }
+
     pub(super) fn set_fullscreen(&mut self, ctx: &egui::Context, on: bool) {
+        if !on && super::tiktok::on() {
+            super::tiktok::leave(ctx);
+            self.fullscreen = false;
+            self.video_full = false;
+            self.seek_drag = None;
+            ctx.request_repaint();
+            return;
+        }
         self.fullscreen = on;
         self.video_full = false;
         // A seek dragged when the view changed under it ends, and the cover player starts out shown.

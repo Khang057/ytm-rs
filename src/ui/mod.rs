@@ -40,6 +40,7 @@ mod saved;
 mod seek_wheel;
 mod shell;
 mod shuffle;
+mod tiktok;
 mod titlebar;
 mod volume_wheel;
 pub use titlebar::{custom as custom_titlebar, init as init_titlebar, inset as titlebar_inset, set_hwnd as set_titlebar_hwnd};
@@ -2060,6 +2061,16 @@ impl eframe::App for App {
         if let Some(t) = dev_var("YTM_FAKE_FULLSCREEN").and_then(|v| v.parse::<f64>().ok()) {
             self.fullscreen = now >= t;
         }
+        // Dev hook: YTM_TIKTOK=<secs> goes into the TikTok frame then.
+        if let Some(t) = dev_var("YTM_TIKTOK").and_then(|v| v.parse::<f64>().ok())
+            && now >= t
+            && !tiktok::on()
+            && self.current().is_some()
+            && !ctx.data(|d| d.get_temp::<bool>(egui::Id::unique("dev-tiktok-done")).unwrap_or(false))
+        {
+            ctx.data_mut(|d| d.insert_temp(egui::Id::unique("dev-tiktok-done"), true));
+            self.set_tiktok(ctx, true, now);
+        }
         // Dev hook: YTM_NP_TOGGLE_AT=<secs>[,<secs>…] clicks the Lyrics chip at those times.
         if let Some(v) = dev_var("YTM_NP_TOGGLE_AT") {
             let times: Vec<f64> = v.split(',').filter_map(|t| t.parse().ok()).collect();
@@ -2093,6 +2104,7 @@ impl eframe::App for App {
         if let Some(on) = self.mini.take_request() {
             self.set_mini(ctx, on, now);
         }
+        tiktok::tick(ctx, now);
         self.mini.tick(ctx, now, self.fullscreen);
         self.tray_window(ctx, frame);
         #[cfg(target_os = "macos")]

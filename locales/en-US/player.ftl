@@ -84,3 +84,5 @@ player-sleep-timer = Sleep timer
 player-sleep-off = Off
 player-sleep-minutes = { $minutes } min
 player-sleep-song-end = End of song
+player-tiktok = TikTok frame (9:16)
+player-tiktok-leave = Leave TikTok frame

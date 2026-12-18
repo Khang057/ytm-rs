@@ -360,7 +360,8 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
         && app.song_video().is_some();
     let switch = look.now_playing.show_video_switch
         && super::playback::shows_video_switch(songs_only, app.video_choice(), track.has_video(), app.playing_as().is_some(), song_video_found, app.jam.active());
-    if switch {
+    // Not in the TikTok frame, where it would be in every recording.
+    if switch && !super::tiktok::on() {
         song_video_switch(app, ui, header);
     }
     // Its actions (like, download, share…) are for what's heard: a song version
@@ -378,6 +379,12 @@ fn body(app: &mut App, ui: &mut Ui, now: f64) {
     }
     // Its own id: the covers and cards drawn before it come and go, which would shift its buttons' ids (and lose focus).
     let mut hui = ui.new_child(egui::UiBuilder::new().scope_id(egui::Id::unique("np-header")).max_rect(header).layout(egui::Layout::left_to_right(egui::Align::Center)));
+    // In the TikTok frame the buttons stay out of the recording until the pointer comes up to them.
+    if super::tiktok::on() {
+        let near = ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| header.expand(36.0).contains(p)) || egui::Popup::is_any_open(ui.ctx());
+        let a = theme::anim_bool(ui.ctx(), "np-tiktok-header", near, 0.2);
+        hui.set_opacity(a);
+    }
     // macOS: past the traffic lights, which stay over now playing.
     let gap = super::titlebar::left_gap(hui.ctx(), hui.max_rect(), 0.0);
     if gap > 0.0 {
@@ -907,7 +914,8 @@ fn portrait_panel(look: &crate::preset::Preset, content: Rect, fullscreen: bool)
     let top_pad = (content.height() * 0.03).clamp(16.0, 48.0);
     // Up to about half the height, but the panel under it keeps 600 points at least: a few
     // lines even in a theme with large lyrics, in a window only just tall enough to stack.
-    let column = (content.height() * 0.48).min(content.height() - 600.0);
+    // In the TikTok frame the window is only the screen's height: half each.
+    let column = if super::tiktok::on() { content.height() * 0.56 } else { (content.height() * 0.48).min(content.height() - 600.0) };
     let max_h = (column - top_pad - above - below - 16.0).max(100.0);
     let cs = &look.cover;
     // The theme's limit, but not its steps by window width: here the cover has the whole width.
@@ -2424,6 +2432,15 @@ fn options_menu(app: &mut App, ui: &mut Ui, track: &crate::model::Track, lyrics:
             lyric_options(app, ui);
             menu_divider(ui);
         }
+        // The 9:16 frame for screen recordings (tiktok.rs).
+        let tiktok = super::tiktok::on();
+        let label = if tiktok { crate::tr!("player-tiktok-leave") } else { crate::tr!("player-tiktok") };
+        if widgets::menu_action(ui, Some(icon::SPARKLES), label) {
+            let now = ui.input(|i| i.time);
+            app.set_tiktok(ui.ctx(), !tiktok, now);
+            ui.close();
+        }
+        menu_divider(ui);
         if app.shown_video().is_some() {
             quality_rows(app, ui);
             menu_divider(ui);

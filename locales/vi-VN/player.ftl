@@ -80,3 +80,5 @@ player-sleep-timer = Hẹn giờ tắt
 player-sleep-off = Tắt
 player-sleep-minutes = { $minutes } phút
 player-sleep-song-end = Hết bài hát
+player-tiktok = Khung TikTok (9:16)
+player-tiktok-leave = Thoát khung TikTok
